@@ -68,6 +68,13 @@ class DMXController {
 
     this.debug = true;
 
+    this.partyMode = false;
+
+  }
+
+
+  setPartyMode(enabled) {
+    this.partyMode = Boolean(enabled);
   }
 
 
@@ -655,6 +662,52 @@ class DMXController {
   }
 
 
+  getPartyRgb(rgb, address) {
+
+    if (!this.partyMode) {
+      return rgb;
+    }
+
+    const phase =
+      (performance.now() / 900) +
+      (address * 0.31);
+
+    const shift =
+      Math.sin(phase) * 0.32;
+
+    return {
+      r: Math.round(
+        Math.max(
+          0,
+          Math.min(
+            255,
+            rgb.r + (rgb.b - rgb.g) * shift
+          )
+        )
+      ),
+      g: Math.round(
+        Math.max(
+          0,
+          Math.min(
+            255,
+            rgb.g + (rgb.r - rgb.b) * shift
+          )
+        )
+      ),
+      b: Math.round(
+        Math.max(
+          0,
+          Math.min(
+            255,
+            rgb.b + (rgb.g - rgb.r) * shift
+          )
+        )
+      )
+    };
+
+  }
+
+
   /* =========================================================
      MASTER
   ========================================================= */
@@ -733,8 +786,11 @@ class DMXController {
 
 
     const rgb =
-      this.hexToRgb(
-        par.color
+      this.getPartyRgb(
+        this.hexToRgb(
+          par.color
+        ),
+        address
       );
 
 
