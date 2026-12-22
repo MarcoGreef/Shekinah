@@ -119,7 +119,7 @@ let state = {
 
   master: 100,
 
-  frameInterval: 1000,
+  frameRate: 40,
 
   partyMinBrightness: 35,
 
@@ -217,8 +217,8 @@ const parCountInput =
 const dimmerCountInput =
   document.getElementById("dimmerCount");
 
-const frameIntervalInput =
-  document.getElementById("frameInterval");
+const frameRateInput =
+  document.getElementById("frameRate");
 
 const partyMinBrightnessInput =
   document.getElementById("partyMinBrightness");
@@ -356,11 +356,11 @@ function loadState() {
 
   ensureFixtures();
 
-  state.frameInterval = clamp(
-    Number(state.frameInterval) || 1000,
-    25,
-    5000
-  );
+  if (!Number.isInteger(state.frameRate) || state.frameRate < 1 || state.frameRate > 40) {
+    console.error("Ongeldige opgeslagen DMX-frequentie; 40 Hz wordt gebruikt.");
+    state.frameRate = 40;
+  }
+  delete state.frameInterval;
 
   state.partyMinBrightness = clamp(
     Math.round(Number(state.partyMinBrightness) || 35),
@@ -500,64 +500,12 @@ function renderSchemePicker() {
 }
 
 
-function setDMXFrameInterval(milliseconds) {
-
-  if (
-    window.dmx &&
-    typeof window.dmx.setFrameInterval === "function"
-  ) {
-
-    window.dmx.setFrameInterval(milliseconds);
-
+function setDMXFrameRate(rate) {
+  if (!window.dmx || typeof window.dmx.setFrameRate !== "function") {
+    console.error("DMX-controller is niet geladen; frequentie kan niet worden ingesteld.");
+    return;
   }
-
-}
-
-
-function startSliderInteraction() {
-
-  setDMXFrameInterval(
-    Math.min(
-      5000,
-      state.frameInterval * 2
-    )
-  );
-
-}
-
-
-function stopSliderInteraction() {
-
-  setDMXFrameInterval(
-    state.frameInterval
-  );
-
-}
-
-
-function addSliderIntervalHandlers(slider) {
-
-  slider.addEventListener(
-    "pointerdown",
-    event => {
-
-      event.stopPropagation();
-
-      startSliderInteraction();
-
-    }
-  );
-
-  slider.addEventListener(
-    "pointerup",
-    stopSliderInteraction
-  );
-
-  slider.addEventListener(
-    "pointercancel",
-    stopSliderInteraction
-  );
-
+  window.dmx.setFrameRate(rate);
 }
 
 
@@ -782,7 +730,9 @@ function validateImportedConfig(config) {
   requireConfig(integerIn(config.parCount, 0, 30) && integerIn(config.dimmerCount, 0, 32),
     "Ongeldige aantallen lampen.");
   requireConfig(Object.hasOwn(COLOR_SCHEMES, config.scheme) &&
-    brightnessIsValid(config.master) && numberIn(config.frameInterval, 25, 5000) &&
+    brightnessIsValid(config.master) &&
+    (integerIn(config.frameRate, 1, 40) ||
+      (config.frameRate === undefined && numberIn(config.frameInterval, 25, 5000))) &&
     integerIn(config.partyMinBrightness, 1, 100) && typeof config.audioInputId === "string",
     "Ongeldige algemene instellingen.");
   requireConfig(Array.isArray(config.pars) && config.pars.length === config.parCount &&
@@ -851,6 +801,8 @@ importConfigFile.addEventListener("change", async () => {
       return;
     }
 
+    if (config.frameRate === undefined) config.frameRate = 40;
+    delete config.frameInterval;
     config.partyGroups.forEach(group => { group.running = false; });
     config.pars.forEach(par => { delete par._partyFlashUntil; });
     localStorage.setItem(STORAGE_KEY, JSON.stringify(config));

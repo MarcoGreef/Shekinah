@@ -1388,17 +1388,20 @@
 
       <div class="field">
 
-        <label for="frameInterval">
-          DMX frame-interval (ms)
+        <label for="frameRate">
+          DMX verzendsnelheid (Hz)
         </label>
 
         <input
-          id="frameInterval"
+          id="frameRate"
           type="number"
-          min="25"
-          max="5000"
-          step="25"
+          min="1"
+          max="40"
+          step="1"
+          required
         >
+        <div class="master-subtitle">Streefwaarde: houd dit tabblad zichtbaar. Browser, USB-interface en besturingssysteem bepalen de werkelijke timing.</div>
+        <div class="master-subtitle" id="dmxRateStatus" role="status">Niet verbonden.</div>
 
       </div>
 

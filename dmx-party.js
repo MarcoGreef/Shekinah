@@ -303,13 +303,6 @@ function enforcePartyMinimum(previousMinimum, changedGroup) {
   return changed;
 }
 
-function sendPartyOutput() {
-  if (window.dmx && window.dmx.connected) {
-    window.dmx.sendAll();
-  }
-}
-
-
 function getPartyMaxBpm(group) {
 
   const bpm = Number(group.maxBpm);
@@ -508,7 +501,6 @@ function decayPartyEffects(now) {
 
     });
 
-  renderLampVisuals();
   return changed;
 
 }
@@ -577,7 +569,7 @@ function runPartyBeatLoop() {
     : energy;
   partyPreviousEnergy = energy;
 
-  let outputChanged = false;
+  let visualChanged = false;
   if (isBeat) {
 
     partyLastBeatTime = now;
@@ -590,7 +582,7 @@ function runPartyBeatLoop() {
     state.partyGroups
       .filter(group => group.running)
       .forEach(group => {
-        outputChanged = triggerPartyGroupBeat(group, now) || outputChanged;
+        visualChanged = triggerPartyGroupBeat(group, now) || visualChanged;
       });
 
   }
@@ -600,15 +592,13 @@ function runPartyBeatLoop() {
     .forEach(group => {
       const previous = partyGroupBeats.get(group.id);
       if (now - previous.time >= 60000 / getPartyMaxBpm(group)) {
-        outputChanged = triggerPartyGroupBeat(group, now) || outputChanged;
+        visualChanged = triggerPartyGroupBeat(group, now) || visualChanged;
       }
     });
 
-  outputChanged = decayPartyEffects(now) || outputChanged;
-  outputChanged = enforcePartyMinimum() || outputChanged;
-  if (outputChanged) {
-    sendPartyOutput();
-  }
+  visualChanged = decayPartyEffects(now) || visualChanged;
+  visualChanged = enforcePartyMinimum() || visualChanged;
+  if (visualChanged) renderLampVisuals();
 
 }
 
@@ -751,7 +741,6 @@ async function togglePartyGroup(groupId) {
 
   }
 
-  sendPartyOutput();
   saveState();
   renderPartyGroups();
   renderLampVisuals();
@@ -971,7 +960,6 @@ function renderPartyGroups() {
           if (group.running) {
             reconcilePartyOwner(lampIndex, previousOwner);
             enforcePartyMinimum();
-            sendPartyOutput();
             renderLampVisuals();
           }
 
@@ -1035,7 +1023,6 @@ function renderPartyGroups() {
       group.minBrightness = Number(minInput.value);
       maxInput.min = minInput.value;
       if (enforcePartyMinimum(previousMinimum, group)) {
-        sendPartyOutput();
         renderLampVisuals();
       }
       saveState();
@@ -1049,7 +1036,6 @@ function renderPartyGroups() {
       group.maxBrightness = Number(maxInput.value);
       minInput.max = maxInput.value;
       if (enforcePartyMinimum()) {
-        sendPartyOutput();
         renderLampVisuals();
       }
       saveState();

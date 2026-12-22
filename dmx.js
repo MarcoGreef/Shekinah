@@ -24,11 +24,8 @@ class DMXController {
 
     this.frameTimer = null;
 
-    /*
-      Eén frame per seconde.
-    */
-
-    this.frameInterval = 1000;
+    this.frameRate = 40;
+    this.frameInterval = 1000 / this.frameRate;
 
     /*
       513 bytes:
@@ -51,22 +48,24 @@ class DMXController {
 
     this.writeBusy = false;
 
-    /*
-      Als tijdens een write een nieuw
-      frame nodig is, zetten we deze vlag.
-    */
-
-    this.frameRequested = false;
-
-    this.breakSupported = null;
-
-    this.frameCount = 0;
-
-    this.lastLogTime = 0;
+    this.activeFrame = null;
+    this.resumeQueued = false;
+    this.generation = 0;
+    this.nextFrameAt = 0;
+    // Een nieuwe taak voorkomt oplopende browser-timervertraging tussen frames.
+    this.resumeChannel = new MessageChannel();
+    this.resumeChannel.port1.onmessage = event => {
+      if (event.data === this.generation) {
+        this.resumeQueued = false;
+        this.scheduleNextFrame();
+      }
+    };
 
     this.lastFrameStart = 0;
+    this.rateWindowStart = null;
+    this.rateWindowCount = 0;
 
-    this.debug = true;
+    this.debug = false;
 
     this.partyMode = false;
 
@@ -154,8 +153,8 @@ class DMXController {
     this.connected = true;
 
     console.info(
-      "[DMX] Verbonden: 250000 baud, 8N2, frame-interval:",
-      `${this.frameInterval} ms`
+      "[DMX] Verbonden: 250000 baud, 8N2, streefwaarde:",
+      `${this.frameRate} Hz`
     );
 
 
@@ -182,6 +181,10 @@ class DMXController {
 
 
     this.connected = false;
+
+    if (this.activeFrame) {
+      await this.activeFrame;
+    }
 
 
     if (this.writer) {
@@ -223,6 +226,9 @@ class DMXController {
 
     this.port = null;
 
+    const rateStatus = document.getElementById("dmxRateStatus");
+    if (rateStatus) rateStatus.textContent = "Niet verbonden.";
+
   }
 
 
@@ -240,71 +246,68 @@ class DMXController {
 
 
     this.transmitting = true;
-
-
-    /*
-      Eén vaste loop.
-
-      De loop maakt steeds opnieuw
-      het actuele DMX-universe.
-    */
-
-    this.frameTimer =
-      setInterval(
-        () => {
-
-          this.requestFrame();
-
-        },
-        this.frameInterval
-      );
-
-
-    /*
-      Meteen een eerste frame.
-    */
+    this.generation++;
+    this.resumeQueued = false;
+    this.nextFrameAt = performance.now();
+    this.resetRateMeasurement();
 
     this.requestFrame();
 
   }
 
 
-  /* =========================================================
-     FRAME INTERVAL
-  ========================================================= */
+  setFrameRate(rate) {
 
-  setFrameInterval(milliseconds) {
+    if (!Number.isInteger(rate) || rate < 1 || rate > 40) {
+      throw new RangeError("De DMX-frequentie moet tussen 1 en 40 Hz liggen.");
+    }
+    if (rate === this.frameRate) return;
 
-    const nextInterval = Math.max(
-      25,
-      Math.min(
-        5000,
-        Math.round(Number(milliseconds) || 1000)
-      )
-    );
-
-    this.frameInterval = nextInterval;
+    this.frameRate = rate;
+    this.frameInterval = 1000 / rate;
+    this.generation++;
+    this.resumeQueued = false;
+    this.resetRateMeasurement();
 
     if (this.frameTimer) {
-
-      clearInterval(this.frameTimer);
-
-      this.frameTimer = setInterval(
-        () => this.requestFrame(),
-        this.frameInterval
-      );
-
+      clearTimeout(this.frameTimer);
+      this.frameTimer = null;
+    }
+    if (this.transmitting) {
+      this.nextFrameAt = this.lastFrameStart + this.frameInterval;
+      if (!this.writeBusy) this.queueNextFrame();
     }
 
-    if (this.debug) {
+  }
 
-      console.info(
-        "[DMX] Frame-interval ingesteld:",
-        `${this.frameInterval} ms`
-      );
-
+  resetRateMeasurement() {
+    this.rateWindowStart = null;
+    this.rateWindowCount = 0;
+    const status = document.getElementById("dmxRateStatus");
+    if (status) {
+      status.textContent = this.connected
+        ? `Verzendsnelheid meten (doel ${this.frameRate} Hz)...`
+        : "Niet verbonden.";
     }
+  }
 
+  recordFrame(start) {
+    if (this.rateWindowStart === null) {
+      this.rateWindowStart = start;
+      this.rateWindowCount = 1;
+      return;
+    }
+    this.rateWindowCount++;
+    const elapsed = start - this.rateWindowStart;
+    if (elapsed < 2000) return;
+    const rate = (this.rateWindowCount - 1) * 1000 / elapsed;
+    const status = document.getElementById("dmxRateStatus");
+    if (status) {
+      status.textContent = `Gemeten verzendstarts: ${rate.toFixed(1)} Hz (doel ${this.frameRate} Hz).` +
+        (rate < this.frameRate * 0.95 ? " De streefwaarde wordt niet gehaald." : "");
+    }
+    this.rateWindowStart = start;
+    this.rateWindowCount = 1;
   }
 
 
@@ -315,11 +318,13 @@ class DMXController {
   stopTransmission() {
 
     this.transmitting = false;
+    this.generation++;
+    this.resumeQueued = false;
 
 
     if (this.frameTimer) {
 
-      clearInterval(
+      clearTimeout(
         this.frameTimer
       );
 
@@ -330,38 +335,27 @@ class DMXController {
   }
 
 
-  /* =========================================================
-     REQUEST FRAME
-  ========================================================= */
+  queueNextFrame() {
+    if (!this.transmitting || !this.connected || this.resumeQueued) return;
+    this.resumeQueued = true;
+    this.resumeChannel.port2.postMessage(this.generation);
+  }
+
+  scheduleNextFrame() {
+    if (!this.transmitting || !this.connected || this.writeBusy || this.frameTimer) return;
+    const delay = Math.max(0, this.nextFrameAt - performance.now());
+    this.frameTimer = setTimeout(() => {
+      this.frameTimer = null;
+      this.requestFrame();
+    }, delay);
+  }
 
   requestFrame() {
-
-    /*
-      Als er al een write bezig is,
-      hoeft er geen tweede write gestart
-      te worden.
-
-      Het volgende frame wordt later
-      vanzelf door de timer aangevraagd.
-    */
-
-    if (this.writeBusy) {
-
-      this.frameRequested = true;
-
-      return;
-
-    }
-
-
-    this.frameRequested = false;
-
-
-    this.buildUniverse();
-
-
-    this.sendFrame();
-
+    if (!this.transmitting || !this.connected || this.writeBusy) return;
+    const now = performance.now();
+    this.nextFrameAt += this.frameInterval;
+    if (this.nextFrameAt < now) this.nextFrameAt = now + this.frameInterval;
+    this.activeFrame = this.sendFrame();
   }
 
 
@@ -918,52 +912,6 @@ class DMXController {
 
 
   /* =========================================================
-     COMPATIBILITY FUNCTIONS
-     
-     Deze functies bestaan nog steeds zodat
-     de HTML ze eventueel kan aanroepen.
-
-     Ze starten GEEN extra DMX-write.
-     De vaste loop pakt de wijziging vanzelf op.
-  ========================================================= */
-
-  sendPar(index) {
-
-    /*
-      Geen directe USB write.
-
-      De volgende frame van de vaste
-      DMX-loop neemt de nieuwe waarde mee.
-    */
-
-    this.requestFrame();
-
-  }
-
-
-  sendDimmer(index) {
-
-    /*
-      Geen directe USB write.
-    */
-
-    this.requestFrame();
-
-  }
-
-
-  sendAll() {
-
-    /*
-      Universe opnieuw opbouwen.
-    */
-
-    this.requestFrame();
-
-  }
-
-
-  /* =========================================================
      SEND FRAME
   ========================================================= */
 
@@ -980,168 +928,62 @@ class DMXController {
     }
 
 
-    /*
-      Nooit twee writes tegelijkertijd.
-    */
-
-    if (this.writeBusy) {
-
-      this.frameRequested = true;
-
-      return;
-
-    }
-
+    if (this.writeBusy) return;
 
     this.writeBusy = true;
-
     this.lastFrameStart = performance.now();
-
+    let failed = false;
 
     try {
 
-      /*
-        Maak het universe vlak voor
-        verzending opnieuw.
-
-        Hierdoor worden wijzigingen die
-        tijdens de loop zijn gemaakt
-        zo snel mogelijk meegenomen.
-      */
-
       this.buildUniverse();
 
+      await this.port.setSignals({ break: true });
+      this.waitForSignal();
+      await this.port.setSignals({ break: false });
+      this.waitForSignal();
 
-      /*
-        BREAK
-
-        Niet iedere USB-RS485 adapter/browser
-        ondersteunt setSignals({break:true}).
-
-        Als het ondersteund wordt,
-        gebruiken we het.
-      */
-
-      let breakSupported = this.breakSupported !== false;
-
-
-      if (breakSupported) {
-
-        try {
-
-          await this.port.setSignals({
-            break: true
-          });
-
-          this.breakSupported = true;
-
-        } catch (error) {
-
-          this.breakSupported = false;
-
-          breakSupported = false;
-
-          console.warn(
-            "[DMX] BREAK wordt niet ondersteund door deze browser/adapter. DMX kan daardoor knipperen.",
-            error
-          );
-
-        }
-
+      await this.writer.write(this.universe);
+      // Web Serial kan afronden zodra bytes zijn gebufferd, vóór de UART klaar is.
+      const earliestNextBreak = performance.now() + this.universe.length * 11 / 250;
+      while (performance.now() < earliestNextBreak) {
+        await this.sleep(earliestNextBreak - performance.now());
       }
-
-
-      if (breakSupported) {
-
-        /*
-          BREAK minimaal ongeveer 88 µs.
-
-          1 ms is ruim voldoende.
-        */
-
-        await this.sleep(1);
-
-
-        await this.port.setSignals({
-          break: false
-        });
-
-
-        /*
-          Mark After Break.
-        */
-
-        await this.sleep(1);
-
-      }
-
-
-      /*
-        Eén volledige DMX universe-write.
-      */
-
-      await this.writer.write(
-        this.universe
-      );
-
-      this.frameCount += 1;
-
-      const frameDuration =
-        performance.now() - this.lastFrameStart;
-
-      if (
-        this.debug &&
-        (this.frameCount === 1 ||
-          this.frameCount % 40 === 0)
-      ) {
-
-        console.info(
-          "[DMX] Frame verzonden:",
-          this.frameCount,
-          `(${Math.round(frameDuration)} ms, BREAK: ${breakSupported ? "ja" : "nee"})`
-        );
-
-      }
+      this.recordFrame(this.lastFrameStart);
 
     } catch (error) {
 
+      failed = true;
       console.error(
         "[DMX] Verzending mislukt; verbinding wordt gestopt:",
         error
       );
 
-
+      this.stopTransmission();
       this.connected = false;
+      const status = document.getElementById("connectionStatus");
+      const statusText = document.getElementById("statusText");
+      const button = document.getElementById("connectBtn");
+      if (status) status.classList.remove("connected");
+      if (statusText) statusText.textContent = "DMX verzenden mislukt";
+      if (button) button.disabled = true;
 
     } finally {
 
       this.writeBusy = false;
 
-
-      /*
-        Als er tijdens het schrijven
-        een wijziging is geweest, hoeft
-        niet gewacht te worden op de
-        volgende timer-tick.
-      */
-
-      if (
-        this.frameRequested &&
-        this.connected
-      ) {
-
-        this.frameRequested = false;
-
-        /*
-          Via microtask/timeout voorkomen
-          we recursieve calls.
-        */
-
-        setTimeout(
-          () => this.requestFrame(),
-          0
-        );
-
+      if (failed) {
+        this.disconnect().then(() => {
+          const button = document.getElementById("connectBtn");
+          const rateStatus = document.getElementById("dmxRateStatus");
+          if (button) {
+            button.disabled = false;
+            button.textContent = "Verbinden";
+          }
+          if (rateStatus) rateStatus.textContent = "Verzending mislukt. Controleer de DMX-interface en BREAK-ondersteuning.";
+        }).catch(error => console.error("[DMX] Verbinding sluiten mislukt:", error));
+      } else {
+        this.queueNextFrame();
       }
 
     }
@@ -1152,6 +994,12 @@ class DMXController {
   /* =========================================================
      SLEEP
   ========================================================= */
+
+  waitForSignal() {
+    // Timers zijn te grof voor de minimale BREAK en mark-after-break.
+    const until = performance.now() + 0.2;
+    while (performance.now() < until) {}
+  }
 
   sleep(milliseconds) {
 

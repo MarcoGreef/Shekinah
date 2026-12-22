@@ -95,10 +95,6 @@ function applyPreset(preset) {
 
   const saved = saveState();
   render();
-  if (applied) {
-    sendPartyOutput();
-  }
-
   const tile = Array.from(stage.querySelectorAll(".preset-card"))
     .find(element => element.dataset.presetId === preset.id);
   const messages = [`${applied} lamp(en) toegepast`];
