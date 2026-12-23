@@ -1034,8 +1034,7 @@ function openSettings() {
     state.partyMinBrightness;
   partyMinBrightnessInput.setCustomValidity("");
 
-  schemeInput.value =
-    state.scheme;
+  populateSchemeSelect(schemeInput, state.scheme);
 
   showAudioInputs([], state.audioInputId || "");
   audioInputStatus.textContent = "Audio-ingangen ophalen...";

@@ -213,7 +213,8 @@ function getPartyScheme(group) {
 
   const scheme =
     COLOR_SCHEMES[group.scheme] ||
-    LEGACY_SCHEMES[group.scheme];
+    LEGACY_SCHEMES[group.scheme] ||
+    state.customColorSchemes?.[group.scheme]?.colors;
 
   return scheme ||
     COLOR_SCHEMES.djParty;
@@ -237,7 +238,7 @@ function getPartyOwner(index) {
   const groups = state.partyGroups.filter(group =>
     group.running && (group.lampIds || []).includes(index)
   );
-  return groups.find(group => group.id === "blinder") || groups[groups.length - 1];
+  return groups.find(group => group.type === "blinder") || groups[groups.length - 1];
 }
 
 function getGroupMinBrightness(group) {
@@ -384,7 +385,7 @@ function applyPartyBeat(group, now, beatCount, beatInterval) {
       return;
     }
 
-    if (group.id === "blinder") {
+    if (group.type === "blinder") {
       const blinderPalette =
         ["#FFFFFF"].concat(colors);
 
@@ -477,7 +478,7 @@ function decayPartyEffects(now) {
           return;
         }
 
-        if (group.id === "blinder") {
+        if (group.type === "blinder") {
 
           if (
             par._partyFlashUntil &&
@@ -493,7 +494,7 @@ function decayPartyEffects(now) {
 
           }
 
-        } else if (group.id !== "blinder") {
+        } else if (group.type !== "blinder") {
           changed = advanceAmbientTransition(group, lampIndex, now) || changed;
         }
 
@@ -777,14 +778,44 @@ function renderPartyGroups() {
     head.className =
       "party-group-head";
 
-    const groupName = document.createElement("div");
-    groupName.className = "party-group-name";
-    groupName.append(document.createTextNode(group.name));
-    const groupType = document.createElement("span");
-    groupType.className = "party-group-type";
-    groupType.textContent = group.type;
-    groupName.appendChild(groupType);
-    head.appendChild(groupName);
+    const identity = document.createElement("div");
+    identity.className = "party-group-identity";
+    const groupName = document.createElement("input");
+    groupName.className = "party-group-name-input";
+    groupName.type = "text";
+    groupName.maxLength = 40;
+    groupName.value = group.name;
+    groupName.setAttribute("aria-label", "Groepsnaam");
+    groupName.addEventListener("change", () => {
+      const name = groupName.value.trim();
+      if (!name) {
+        groupName.value = group.name;
+        return;
+      }
+      group.name = name;
+      saveState();
+    });
+    const groupType = document.createElement("select");
+    groupType.className = "party-group-type-select";
+    groupType.setAttribute("aria-label", "Groepstype");
+    [
+      ["blinder", "Blinder"],
+      ["ambient", "Ambient"]
+    ].forEach(([value, label]) => {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      groupType.appendChild(option);
+    });
+    groupType.value = group.type;
+    groupType.disabled = Boolean(group.running);
+    groupType.addEventListener("change", () => {
+      group.type = groupType.value;
+      saveState();
+      renderPartyGroups();
+    });
+    identity.append(groupName, groupType);
+    head.appendChild(identity);
 
     const startButton =
       document.createElement("button");
@@ -814,6 +845,23 @@ function renderPartyGroups() {
       startButton
     );
 
+    const deleteButton = document.createElement("button");
+    deleteButton.type = "button";
+    deleteButton.className = "btn btn-danger";
+    deleteButton.textContent = "×";
+    deleteButton.title = "Groep verwijderen";
+    deleteButton.setAttribute("aria-label", `Groep ${group.name} verwijderen`);
+    deleteButton.addEventListener("click", async () => {
+      if (!confirm(`Groep "${group.name}" verwijderen?`)) return;
+      if (group.running) await togglePartyGroup(group.id);
+      state.partyGroups = state.partyGroups.filter(item => item.id !== group.id);
+      if (!saveState()) {
+        alert("De groep is verwijderd, maar de configuratie kon niet worden opgeslagen.");
+      }
+      renderPartyGroups();
+    });
+    head.appendChild(deleteButton);
+
     card.appendChild(
       head
     );
@@ -830,8 +878,8 @@ function renderPartyGroups() {
     const schemeSelect =
       document.createElement("select");
 
-    Object.entries(COLOR_SCHEMES).forEach(
-      ([scheme, colors]) => {
+    getAllColorSchemes().forEach(
+      ({ id: scheme, name }) => {
 
         const option =
           document.createElement("option");
@@ -839,14 +887,7 @@ function renderPartyGroups() {
         option.value =
           scheme;
 
-        option.textContent =
-          (scheme === "djParty"
-            ? "DJ Party"
-            : scheme
-                .replace(
-                  /([A-Z])/g,
-                  " $1"
-                ));
+        option.textContent = name;
 
         option.selected =
           group.scheme === scheme;
@@ -1119,5 +1160,25 @@ function renderPartyGroups() {
   });
 
 }
+
+document.getElementById("newPartyGroupBtn").addEventListener("click", () => {
+  const group = {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    name: `Groep ${state.partyGroups.length + 1}`,
+    type: "ambient",
+    lampIds: [],
+    scheme: "showFlow",
+    sensitivity: 55,
+    running: false
+  };
+  state.partyGroups.push(group);
+  if (!saveState()) {
+    state.partyGroups.pop();
+    alert("De groep kon niet worden opgeslagen.");
+    return;
+  }
+  renderPartyGroups();
+  partyGroupsElement.querySelector(`[data-group-id="${group.id}"] .party-group-name-input`)?.focus();
+});
 
 
