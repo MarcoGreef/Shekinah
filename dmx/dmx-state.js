@@ -63,6 +63,15 @@ const COLOR_SCHEMES = {
 
 };
 
+const PARTY_EFFECTS = {
+  randomFlash: "Random Flash",
+  alternatingFlash: "Alternating Flash",
+  pingpongWave: "Pingpong Wave",
+  knightRider: "Knight Rider",
+  horizontalChaser: "Chaser horizontaal",
+  verticalChaser: "Chaser verticaal"
+};
+
 function defaultPartyGroups() {
   return [
     {
@@ -170,6 +179,14 @@ let state = {
   partyMinBrightness: 35,
 
   audioInputId: "",
+
+  partyTempoSource: "detect",
+
+  partyManualBpm: 120,
+
+  partyDetectionSensitivity: 55,
+
+  partyDetectionThreshold: 1,
 
   pars: [],
 
@@ -315,11 +332,21 @@ function loadState() {
         console.error("Ongeldige Party Mode-groepen overgeslagen.");
       }
       state.partyGroups = state.partyGroups
-        .map(group => ({
-          ...group,
-          type: normalizePartyGroupType(group),
-          running: false
-        }));
+        .map(group => {
+          if (group.effects !== undefined &&
+              (!Array.isArray(group.effects) ||
+               group.effects.some(effect => !Object.hasOwn(PARTY_EFFECTS, effect)))) {
+            console.error("Ongeldige partyeffecten in opgeslagen groep:", group.id);
+          }
+          return {
+            ...group,
+            type: normalizePartyGroupType(group),
+            effects: Array.isArray(group.effects)
+              ? [...new Set(group.effects.filter(effect => Object.hasOwn(PARTY_EFFECTS, effect)))]
+              : [],
+            running: false
+          };
+        });
 
       if (!state.customColorSchemes || typeof state.customColorSchemes !== "object" ||
         Array.isArray(state.customColorSchemes)) {
@@ -381,6 +408,25 @@ function loadState() {
   }
   delete state.frameInterval;
 
+  if (!["detect", "manual"].includes(state.partyTempoSource)) {
+    console.error("Ongeldige opgeslagen tempobron; beatdetectie wordt gebruikt.");
+    state.partyTempoSource = "detect";
+  }
+  if (!Number.isInteger(state.partyManualBpm) || state.partyManualBpm < 30 || state.partyManualBpm > 540) {
+    console.error("Ongeldige opgeslagen handmatige BPM; 120 BPM wordt gebruikt.");
+    state.partyManualBpm = 120;
+  }
+  if (!Number.isInteger(state.partyDetectionSensitivity) ||
+      state.partyDetectionSensitivity < 20 || state.partyDetectionSensitivity > 90) {
+    console.error("Ongeldige opgeslagen detectiegevoeligheid; 55 wordt gebruikt.");
+    state.partyDetectionSensitivity = 55;
+  }
+  if (typeof state.partyDetectionThreshold !== "number" || !Number.isFinite(state.partyDetectionThreshold) ||
+      state.partyDetectionThreshold < 0.5 || state.partyDetectionThreshold > 3) {
+    console.error("Ongeldige opgeslagen detectiedrempel; 1 wordt gebruikt.");
+    state.partyDetectionThreshold = 1;
+  }
+
   state.partyMinBrightness = clamp(
     Math.round(Number(state.partyMinBrightness) || 35),
     1,
@@ -396,8 +442,8 @@ function getSchemeColors(scheme) {
     return LEGACY_SCHEMES[scheme];
   }
 
-  return COLOR_SCHEMES[scheme] ||
-    state.customColorSchemes?.[scheme]?.colors ||
+  return state.customColorSchemes?.[scheme]?.colors ||
+    COLOR_SCHEMES[scheme] ||
     COLOR_SCHEMES.deepWorship;
 
 }
@@ -414,11 +460,11 @@ function getAllColorSchemes() {
   };
   const schemes = Object.entries(COLOR_SCHEMES).map(([id, colors]) => ({
     id,
-    name: labels[id] || id.replace(/([A-Z])/g, " $1"),
-    colors
+    name: state.customColorSchemes?.[id]?.name || labels[id] || id.replace(/([A-Z])/g, " $1"),
+    colors: state.customColorSchemes?.[id]?.colors || colors
   }));
   Object.entries(state.customColorSchemes || {}).forEach(([id, scheme]) => {
-    schemes.push({ id, name: scheme.name, colors: scheme.colors });
+    if (!Object.hasOwn(COLOR_SCHEMES, id)) schemes.push({ id, name: scheme.name, colors: scheme.colors });
   });
   return schemes;
 }
@@ -492,11 +538,13 @@ function renderSchemePicker() {
         "active",
         scheme === state.scheme
       );
-      button.title = name;
+      button.title = `${name} - rechtermuisklik om te bewerken`;
       button.setAttribute(
         "aria-label",
         name
       );
+      button.setAttribute("aria-description", "Rechtermuisklik of Shift+F10 om te bewerken.");
+      button.setAttribute("aria-keyshortcuts", "Shift+F10");
 
       const swatches =
         document.createElement("span");
@@ -520,8 +568,31 @@ function renderSchemePicker() {
       button.addEventListener("click", () => {
         switchColorScheme(scheme);
       });
+      button.addEventListener("contextmenu", event => {
+        event.preventDefault();
+        openColorSchemeModal(scheme);
+      });
+      button.addEventListener("keydown", event => {
+        if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+          event.preventDefault();
+          openColorSchemeModal(scheme);
+        }
+      });
 
-      schemePicker.appendChild(button);
+      const item = document.createElement("span");
+      item.className = "scheme-item";
+      item.appendChild(button);
+      if (Object.hasOwn(state.customColorSchemes, scheme) && !Object.hasOwn(COLOR_SCHEMES, scheme)) {
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "scheme-remove";
+        remove.textContent = "×";
+        remove.title = "Kleurenschema verwijderen";
+        remove.setAttribute("aria-label", `Kleurenschema ${name} verwijderen`);
+        remove.addEventListener("click", () => deleteColorScheme(scheme));
+        item.appendChild(remove);
+      }
+      schemePicker.appendChild(item);
 
     }
   );
@@ -530,15 +601,46 @@ function renderSchemePicker() {
   createButton.type = "button";
   createButton.className = "scheme-button";
   createButton.textContent = "+ Nieuw kleurenschema";
-  createButton.addEventListener("click", openColorSchemeModal);
+  createButton.addEventListener("click", () => openColorSchemeModal());
   schemePicker.appendChild(createButton);
 
+}
+
+function deleteColorScheme(id) {
+  const scheme = state.customColorSchemes[id];
+  if (!scheme || !confirm(`Kleurenschema "${scheme.name}" verwijderen? Groepen gebruiken daarna DJ Party en het actieve schema wordt zo nodig Deep Worship.`)) return;
+
+  const wasActive = state.scheme === id;
+  const originalColors = state.pars.map(par => par.color);
+  const affectedGroups = state.partyGroups.filter(group => group.scheme === id);
+  if (wasActive) {
+    switchColorScheme("deepWorship", false);
+    state.pars.forEach((par, index) => {
+      if (getPartyOwner(index)) par.color = originalColors[index];
+    });
+  }
+  affectedGroups.forEach(group => { group.scheme = "djParty"; });
+  delete state.customColorSchemes[id];
+
+  if (!saveState()) {
+    state.customColorSchemes[id] = scheme;
+    affectedGroups.forEach(group => { group.scheme = id; });
+    if (wasActive) {
+      switchColorScheme(id, false);
+      state.pars.forEach((par, index) => { par.color = originalColors[index]; });
+    }
+    alert("Het kleurenschema kon niet worden verwijderd.");
+    return;
+  }
+  render();
+  renderPartyGroups();
 }
 
 const colorSchemeModal = document.getElementById("colorSchemeModal");
 const colorSchemeNameInput = document.getElementById("colorSchemeName");
 const colorSchemeColors = document.getElementById("colorSchemeColors");
 const colorSchemeError = document.getElementById("colorSchemeError");
+let editingColorSchemeId = null;
 
 function updateColorRemoveButtons() {
   const rows = Array.from(colorSchemeColors.children);
@@ -567,11 +669,19 @@ function addColorInput(color = "#1D4ED8") {
   updateColorRemoveButtons();
 }
 
-function openColorSchemeModal() {
-  colorSchemeNameInput.value = "";
+function openColorSchemeModal(id = null) {
+  const scheme = id === null ? null : getAllColorSchemes().find(item => item.id === id);
+  if (id !== null && !scheme) {
+    alert("Het kleurenschema bestaat niet meer.");
+    return;
+  }
+  editingColorSchemeId = id;
+  document.getElementById("colorSchemeTitle").textContent = scheme ? "Kleurenschema bewerken" : "Kleurenschema maken";
+  colorSchemeNameInput.value = scheme?.name || "";
+  colorSchemeNameInput.setCustomValidity("");
   colorSchemeError.textContent = "";
   colorSchemeColors.replaceChildren();
-  ["#0B1F4D", "#1D4ED8", "#0F9D9A", "#F59E0B", "#FFF1D0"].forEach(addColorInput);
+  (scheme?.colors || ["#0B1F4D", "#1D4ED8", "#0F9D9A", "#F59E0B", "#FFF1D0"]).forEach(addColorInput);
   colorSchemeModal.classList.add("open");
   colorSchemeNameInput.focus();
 }
@@ -598,22 +708,51 @@ document.getElementById("saveColorSchemeBtn").addEventListener("click", () => {
     colorSchemeError.textContent = "Voeg minstens één kleur toe.";
     return;
   }
-  if (getAllColorSchemes().some(scheme => scheme.name.toLowerCase() === name.toLowerCase())) {
+  if (getAllColorSchemes().some(scheme => scheme.id !== editingColorSchemeId && scheme.name.toLowerCase() === name.toLowerCase())) {
     colorSchemeError.textContent = "Er bestaat al een kleurenschema met deze naam.";
     return;
   }
 
-  const id = `custom-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const id = editingColorSchemeId || `custom-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const colors = Array.from(colorSchemeColors.querySelectorAll('input[type="color"]'))
     .map(input => input.value);
+  const previous = state.customColorSchemes[id];
+  const oldColors = getSchemeColors(id).slice();
+  const previousParColors = state.pars.map(par => par.color);
+  const previousOriginalColors = new Map();
+  if (editingColorSchemeId && state.scheme === id) {
+    const remap = color => {
+      const index = oldColors.findIndex(old => old.toLowerCase() === String(color).toLowerCase());
+      return index < 0 ? color : colors[index] || colors[0];
+    };
+    state.pars.forEach((par, index) => {
+      if (getPartyOwner(index)) {
+        const original = partyOriginals.get(index);
+        if (original) {
+          previousOriginalColors.set(index, original.color);
+          original.color = remap(original.color);
+        }
+      } else {
+        par.color = remap(par.color);
+      }
+    });
+  }
   state.customColorSchemes[id] = { name, colors };
   if (!saveState()) {
-    delete state.customColorSchemes[id];
+    if (previous) state.customColorSchemes[id] = previous;
+    else delete state.customColorSchemes[id];
+    state.pars.forEach((par, index) => { par.color = previousParColors[index]; });
+    previousOriginalColors.forEach((color, index) => { partyOriginals.get(index).color = color; });
     colorSchemeError.textContent = "Het kleurenschema kon niet worden opgeslagen.";
     return;
   }
   closeColorSchemeModal();
-  switchColorScheme(id);
+  if (editingColorSchemeId) {
+    render();
+    renderPartyGroups();
+  } else {
+    switchColorScheme(id);
+  }
 });
 
 function populateSchemeSelect(select, selected) {
@@ -867,7 +1006,11 @@ function validateImportedConfig(config) {
     brightnessIsValid(config.master) &&
     (integerIn(config.frameRate, 1, 40) ||
       (config.frameRate === undefined && numberIn(config.frameInterval, 25, 5000))) &&
-    integerIn(config.partyMinBrightness, 1, 100) && typeof config.audioInputId === "string",
+    integerIn(config.partyMinBrightness, 1, 100) && typeof config.audioInputId === "string" &&
+    (config.partyTempoSource === undefined || ["detect", "manual"].includes(config.partyTempoSource)) &&
+    (config.partyManualBpm === undefined || integerIn(config.partyManualBpm, 30, 540)) &&
+    (config.partyDetectionSensitivity === undefined || integerIn(config.partyDetectionSensitivity, 20, 90)) &&
+    (config.partyDetectionThreshold === undefined || numberIn(config.partyDetectionThreshold, 0.5, 3)),
     "Ongeldige algemene instellingen.");
   requireConfig(Array.isArray(config.pars) && config.pars.length === config.parCount &&
     config.pars.every(par => isObject(par) && numberIn(par.address, 1, 509) &&
@@ -891,6 +1034,9 @@ function validateImportedConfig(config) {
         (type === "blinder" || type === "ambient") &&
         Array.isArray(group.lampIds) && group.lampIds.every(index => integerIn(index, 0, 29)) &&
         schemeIsValid(group.scheme) && numberIn(group.sensitivity, 20, 90) &&
+        (group.effects === undefined || (Array.isArray(group.effects) &&
+          group.effects.every(effect => typeof effect === "string" && Object.hasOwn(PARTY_EFFECTS, effect)) &&
+          new Set(group.effects).size === group.effects.length)) &&
         (group.maxBpm == null || numberIn(group.maxBpm, 30, 540)) &&
         integerIn(minimum, 1, 100) && integerIn(maximum, 1, 100) && minimum <= maximum &&
         typeof group.running === "boolean";

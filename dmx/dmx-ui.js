@@ -2,6 +2,7 @@
 
 function render() {
 
+  const stageScrollLeft = stage.parentElement.scrollLeft;
   ensureFixtures();
 
   stage.style.minHeight = "";
@@ -47,8 +48,10 @@ function render() {
   state.presets.forEach(preset => {
     stage.appendChild(createPresetTile(preset));
   });
+  fitStageToFixtures();
   constrainPresetTiles();
   expandStageForPresets();
+  stage.parentElement.scrollLeft = stageScrollLeft;
 
 }
 
@@ -165,6 +168,8 @@ function createPar(
 
       button.className =
         "color-btn";
+      button.type = "button";
+      button.setAttribute("aria-label", `PAR ${index + 1}: kleur ${color}`);
 
       button.style.background =
         color;
@@ -273,6 +278,7 @@ function createPar(
 
   slider.value =
     par.dimmer;
+  slider.setAttribute("aria-label", `Helderheid PAR ${index + 1}`);
 
 
   const value =
@@ -601,6 +607,7 @@ function createDimmer(
 
   slider.value =
     dimmer.dimmer;
+  slider.setAttribute("aria-label", `Helderheid dimmer ${index + 1}`);
 
 
   slider.addEventListener(
@@ -996,7 +1003,7 @@ refreshAudioInputsBtn.addEventListener("click", async () => {
   refreshAudioInputsBtn.disabled = true;
   let temporaryStream;
   try {
-    if (!partyStream || !partyStream.getAudioTracks().some(track => track.readyState === "live")) {
+    if (!partyAudio?.stream || !partyAudio.stream.getAudioTracks().some(track => track.readyState === "live")) {
       temporaryStream = await navigator.mediaDevices.getUserMedia({ audio: true });
     }
     await loadAudioInputs();
@@ -1201,7 +1208,7 @@ resetBtn.addEventListener(
 
     const confirmed =
       confirm(
-        "Weet je zeker dat je de volledige app wilt resetten?\n\nAlle lampen, adressen, posities en instellingen worden gewist."
+        "De volledige configuratie wordt gewist: lampen, adressen, posities, groepen, presets en eigen kleurenschema's. De DMX-verbinding en Party Mode stoppen. Standaardinstellingen herstellen?"
       );
 
 
@@ -1210,10 +1217,13 @@ resetBtn.addEventListener(
     }
 
 
-    localStorage.removeItem(
-      STORAGE_KEY
-    );
-
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch (error) {
+      console.error("Standaardinstellingen herstellen mislukt:", error);
+      alert("De configuratie kon niet worden gewist; de app is niet gereset.");
+      return;
+    }
 
     location.reload();
 
@@ -1281,6 +1291,8 @@ connectBtn.addEventListener(
 /* INITIALIZE */
 
 loadState();
+initializePartyTempoControls();
+initializeAudioDebug();
 
 setDMXFrameRate(state.frameRate);
 

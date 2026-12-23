@@ -1,19 +1,55 @@
-let partyAudioContext = null;
 const PARTY_BEAT_INTERVAL = 30;
-let partyAnalyser = null;
-let partySource = null;
-let partyStream = null;
+const PARTY_AUDIO_INTERVAL = 20;
+let partyAudio = null;
+let partyDetector = null;
+let partyAnalysisTimer = null;
 let partyMicrophoneStart = null;
-let partyFrequencyData = null;
 let partyBeatTimer = null;
-let partyBeatBaseline = 0;
-let partyPreviousEnergy = 0;
 let partyLastBeatTime = 0;
 let beatDotTimer = null;
+let nextManualBeat = null;
+let partyTempoBusy = false;
 const partyGroupBeats = new Map();
 const partyOriginals = new Map();
 const ambientTransitions = new Map();
 const ambientColorSteps = new Map();
+const partyEffectProgress = new Map();
+const PARTY_EFFECT_BEATS = 8;
+const PARTY_GRID_TOLERANCE = 40;
+let editingPartyGroupId = null;
+
+function startPartyBeatTimer() {
+  if (partyBeatTimer === null) {
+    partyBeatTimer = setInterval(runPartyBeatLoop, PARTY_BEAT_INTERVAL);
+  }
+}
+
+function setPartyTempoBusy(busy) {
+  partyTempoBusy = busy;
+  document.getElementById("partyTempoSource").disabled = busy;
+  document.getElementById("partyManualBpm").disabled = busy;
+  partyGroupsElement.querySelectorAll(".party-start-button").forEach(button => {
+    button.disabled = busy;
+  });
+  updateAudioDebugButtons();
+}
+
+async function stopPartyMicrophone() {
+  if (partyAnalysisTimer !== null) {
+    clearInterval(partyAnalysisTimer);
+    partyAnalysisTimer = null;
+  }
+  if (partyDetector) partyDetector.reset();
+  if (partyAudio) {
+    try {
+      await partyAudio.stop();
+    } catch (error) {
+      console.error("Audioverbinding sluiten mislukt:", error);
+      alert("De microfoon is gestopt, maar de audioverbinding kon niet volledig worden gesloten.");
+    }
+  }
+  updateAudioDebugButtons();
+}
 
 
 function setMicStatus(listening, text) {
@@ -28,80 +64,81 @@ function setMicStatus(listening, text) {
   if (micStatusText) {
     micStatusText.textContent = text;
   }
-
+  updateAudioDebugButtons();
 }
 
 
-async function startPartyMicrophone() {
-
-  if (!partyMicrophoneStart) {
-    partyMicrophoneStart = openPartyMicrophone();
+function getPartyDetector() {
+  if (!partyDetector) {
+    partyDetector = new DMXAudio.BeatDetector();
+    partyDetector.onBeat(event => {
+      if (state.partyTempoSource !== "detect" || !["kick", "snare"].includes(event.type)) return;
+      const now = performance.now();
+      if (now - partyLastBeatTime < 110) return;
+      if (publishPartyBeat(now, now)) renderLampVisuals();
+    });
   }
+  return partyDetector;
+}
 
+function getPartyAudio() {
+  if (!partyAudio) {
+    partyAudio = new DMXAudio.AudioInput(status => {
+      if (status === "ended") {
+        if (partyAnalysisTimer !== null) clearInterval(partyAnalysisTimer);
+        partyAnalysisTimer = null;
+        if (partyDetector) partyDetector.reset();
+        setMicStatus(false, "Microfoon gestopt; herstart de analyse");
+        updateAudioDebugButtons();
+      } else if (status === "running" && partyAudio.stream) {
+        setMicStatus(true, "Microfoon luistert");
+      } else if (status === "suspended" || status === "interrupted") {
+        setMicStatus(false, "Microfoon onderbroken; herstart de analyse");
+      }
+    });
+  }
+  return partyAudio;
+}
+
+function attachPartyAnalyzer() {
+  const audio = getPartyAudio();
+  getPartyDetector().attach(audio.analyser, audio.context.sampleRate);
+  if (partyAnalysisTimer === null) {
+    partyAnalysisTimer = setInterval(() => {
+      if (!partyAudio?.context || partyAudio.context.state !== "running") return;
+      const activeGroup = state.partyGroups.find(group => group.running);
+      const sensitivity = Math.max(20, Math.min(90,
+        (activeGroup ? Number(activeGroup.sensitivity) : 55) + state.partyDetectionSensitivity - 55
+      ));
+      partyDetector.process(performance.now(), sensitivity, state.partyDetectionThreshold);
+    }, PARTY_AUDIO_INTERVAL);
+  }
+}
+
+async function startPartyMicrophone() {
+  if (!partyMicrophoneStart) {
+    partyMicrophoneStart = (async () => {
+      const audio = getPartyAudio();
+      await audio.start(state.audioInputId);
+      if (partyAnalysisTimer === null) attachPartyAnalyzer();
+      setMicStatus(true, "Microfoon luistert");
+      updateAudioDebugButtons();
+    })();
+  }
   try {
     await partyMicrophoneStart;
   } finally {
     partyMicrophoneStart = null;
   }
-
-}
-
-function requestPartyAudio(deviceId) {
-  return navigator.mediaDevices.getUserMedia({
-    audio: {
-      ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
-      autoGainControl: false,
-      echoCancellation: false,
-      noiseSuppression: false
-    }
-  });
-}
-
-function connectPartyStream(stream) {
-  let source;
-  try {
-    source = partyAudioContext.createMediaStreamSource(stream);
-    source.connect(partyAnalyser);
-  } catch (error) {
-    stream.getTracks().forEach(track => track.stop());
-    throw error;
-  }
-
-  const oldStream = partyStream;
-  const oldSource = partySource;
-  partyStream = stream;
-  partySource = source;
-  partyBeatBaseline = 0;
-  partyPreviousEnergy = 0;
-  stream.getAudioTracks().forEach(track => {
-    track.addEventListener("ended", () => {
-      if (partyStream === stream) {
-        setMicStatus(false, "Microfoon gestopt; herstart een groep");
-      }
-    });
-  });
-  if (oldSource) {
-    oldSource.disconnect();
-  }
-  if (oldStream) {
-    oldStream.getTracks().forEach(track => track.stop());
-  }
 }
 
 async function switchPartyAudioInput(deviceId) {
-  if (partyMicrophoneStart) {
-    await partyMicrophoneStart;
-  }
-  if (!partyAudioContext || partyAudioContext.state === "closed") {
-    return;
-  }
-
+  if (partyMicrophoneStart) await partyMicrophoneStart;
+  if (!partyAudio?.context || partyAudio.context.state === "closed") return;
   partyMicrophoneStart = (async () => {
-    const stream = await requestPartyAudio(deviceId);
-    connectPartyStream(stream);
-    if (partyAudioContext.state === "running") {
-      setMicStatus(true, "Microfoon luistert");
-    }
+    await partyAudio.switchDevice(deviceId);
+    attachPartyAnalyzer();
+    setMicStatus(true, "Microfoon luistert");
   })();
   try {
     await partyMicrophoneStart;
@@ -110,100 +147,11 @@ async function switchPartyAudioInput(deviceId) {
   }
 }
 
-
-async function openPartyMicrophone() {
-
-  if (!navigator.mediaDevices ||
-      !navigator.mediaDevices.getUserMedia) {
-    setMicStatus(
-      false,
-      "Microfoon niet ondersteund"
-    );
-    throw new Error(
-      "Microfoon opnemen wordt niet ondersteund."
-    );
-  }
-
-  if (partyAudioContext && partyStream &&
-      partyStream.getAudioTracks().some(track => track.readyState === "live")) {
-    await partyAudioContext.resume();
-    if (partyBeatTimer === null) {
-      partyBeatTimer = setInterval(runPartyBeatLoop, PARTY_BEAT_INTERVAL);
-    }
-    setMicStatus(
-      true,
-      "Microfoon luistert"
-    );
-    return;
-  }
-
-  if (partyAudioContext) {
-    clearInterval(partyBeatTimer);
-    partyBeatTimer = null;
-    if (partyAudioContext.state !== "closed") {
-      await partyAudioContext.close();
-    }
-    partyAudioContext = null;
-    partySource = null;
-    if (partyStream) {
-      partyStream.getTracks().forEach(track => track.stop());
-      partyStream = null;
-    }
-  }
-
-  const stream =
-    await requestPartyAudio(state.audioInputId);
-
-  try {
-    partyAudioContext = new AudioContext();
-  } catch (error) {
-    stream.getTracks().forEach(track => track.stop());
-    throw error;
-  }
-
-  const context = partyAudioContext;
-  context.addEventListener("statechange", () => {
-    if (partyAudioContext !== context) {
-      return;
-    }
-    if (context.state === "running" &&
-        partyStream &&
-        partyStream.getAudioTracks().some(track => track.readyState === "live")) {
-      partyBeatBaseline = 0;
-      partyPreviousEnergy = 0;
-      setMicStatus(true, "Microfoon luistert");
-    } else {
-      setMicStatus(false, "Microfoon onderbroken; herstart een groep");
-    }
-  });
-  partyAnalyser =
-    partyAudioContext.createAnalyser();
-
-  partyAnalyser.fftSize = 1024;
-  partyAnalyser.smoothingTimeConstant = 0.45;
-
-  connectPartyStream(stream);
-
-  partyFrequencyData =
-    new Uint8Array(
-      partyAnalyser.frequencyBinCount
-    );
-
-  setMicStatus(
-    true,
-    "Microfoon luistert"
-  );
-
-  partyBeatTimer = setInterval(runPartyBeatLoop, PARTY_BEAT_INTERVAL);
-
-}
-
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && partyAudioContext &&
-      partyAudioContext.state === "suspended") {
-    partyAudioContext.resume().catch(error => {
+  if (!document.hidden && partyAudio?.context?.state === "suspended") {
+    partyAudio.context.resume().catch(error => {
       console.error("Microfoon hervatten mislukt:", error);
-      setMicStatus(false, "Microfoon onderbroken; herstart een groep");
+      setMicStatus(false, "Microfoon onderbroken; herstart de analyse");
     });
   }
 });
@@ -212,9 +160,10 @@ document.addEventListener("visibilitychange", () => {
 function getPartyScheme(group) {
 
   const scheme =
+    state.customColorSchemes?.[group.scheme]?.colors ||
     COLOR_SCHEMES[group.scheme] ||
     LEGACY_SCHEMES[group.scheme] ||
-    state.customColorSchemes?.[group.scheme]?.colors;
+    state.customColorSchemes?.djParty?.colors;
 
   return scheme ||
     COLOR_SCHEMES.djParty;
@@ -313,21 +262,28 @@ function getPartyMaxBpm(group) {
 
 }
 
+function getPartyBeatInterval(group) {
+  const interval = 60000 / getPartyMaxBpm(group);
+  return group.type === "ambient" && group.effects?.length
+    ? Math.max(1000, interval)
+    : interval;
+}
 
-function triggerPartyGroupBeat(group, now) {
+
+function triggerPartyGroupBeat(group, now, beatTime = now) {
 
   const previous = partyGroupBeats.get(group.id);
-  const minimumInterval = 60000 / getPartyMaxBpm(group);
-  const elapsed = previous ? now - previous.time : minimumInterval;
-  if (previous && elapsed < minimumInterval) {
-    if (minimumInterval - elapsed <= PARTY_BEAT_INTERVAL) {
+  const minimumInterval = getPartyBeatInterval(group);
+  const elapsed = previous ? beatTime - (previous.beatTime ?? previous.time) : minimumInterval;
+  if (previous && elapsed + 0.000001 < minimumInterval) {
+    if (state.partyTempoSource !== "manual" && minimumInterval - elapsed <= PARTY_BEAT_INTERVAL) {
       previous.pending = true;
     }
     return false;
   }
 
   const count = previous ? previous.count + 1 : 1;
-  partyGroupBeats.set(group.id, { time: now, count });
+  partyGroupBeats.set(group.id, { time: now, beatTime, count });
   applyPartyBeat(group, now, count, elapsed);
   return true;
 
@@ -362,8 +318,130 @@ function advanceAmbientTransition(group, index, now) {
   return changed;
 }
 
+function partyAxisGroups(lampIds, axis) {
+  const otherAxis = axis === "x" ? "y" : "x";
+  const sorted = lampIds.filter(index => state.pars[index]).slice().sort((a, b) =>
+    state.pars[a][axis] - state.pars[b][axis] ||
+    state.pars[a][otherAxis] - state.pars[b][otherAxis] || a - b
+  );
+  const groups = [];
+  sorted.forEach(index => {
+    const coordinate = Number(state.pars[index][axis]) || 0;
+    const last = groups[groups.length - 1];
+    if (!last || coordinate - last.coordinate > PARTY_GRID_TOLERANCE) {
+      groups.push({ coordinate, lamps: [index] });
+    } else {
+      last.lamps.push(index);
+    }
+  });
+  return groups.map(group => group.lamps.sort((a, b) =>
+    state.pars[a][otherAxis] - state.pars[b][otherAxis] || a - b
+  ));
+}
+
+function partyBouncePosition(step, length) {
+  if (length <= 1) return 0;
+  const cycle = 2 * (length - 1);
+  const position = step % cycle;
+  return position < length ? position : cycle - position;
+}
+
+function nextPartyEffect(group) {
+  const enabled = (group.effects || []).filter(effect => Object.hasOwn(PARTY_EFFECTS, effect));
+  if (!enabled.length) {
+    partyEffectProgress.delete(group.id);
+    return null;
+  }
+  let progress = partyEffectProgress.get(group.id);
+  if (!progress) {
+    progress = { effect: null, beats: 0, steps: {} };
+    partyEffectProgress.set(group.id, progress);
+  }
+  if (!enabled.includes(progress.effect) || progress.beats >= PARTY_EFFECT_BEATS) {
+    const alternatives = enabled.filter(effect => effect !== progress?.effect);
+    const choices = alternatives.length ? alternatives : enabled;
+    progress.effect = choices[Math.floor(Math.random() * choices.length)];
+    progress.beats = 0;
+  }
+  const step = progress.steps[progress.effect] || 0;
+  progress.steps[progress.effect] = step + 1;
+  progress.beats++;
+  return { effect: progress.effect, step };
+}
+
+function applyPartyMovement(group, now, beatInterval, movement) {
+  const lampIds = [...new Set(group.lampIds || [])].filter(index =>
+    state.pars[index] && getPartyOwner(index) === group
+  );
+  if (!lampIds.length) return;
+
+  const rows = partyAxisGroups(lampIds, "y");
+  const ordered = rows.flatMap((row, index) => index % 2 ? row.slice().reverse() : row);
+  const { effect, step } = movement;
+  const levels = new Map();
+  const activate = (index, level = 1) => levels.set(index, level);
+
+  if (effect === "randomFlash") {
+    lampIds.forEach(index => { if (Math.random() < 0.5) activate(index); });
+    if (!levels.size) activate(lampIds[Math.floor(Math.random() * lampIds.length)]);
+  } else if (effect === "alternatingFlash") {
+    ordered.forEach((index, position) => {
+      if (position % 2 === step % 2) activate(index);
+    });
+  } else if (effect === "pingpongWave") {
+    activate(ordered[partyBouncePosition(step, ordered.length)]);
+  } else if (effect === "knightRider") {
+    const head = partyBouncePosition(step, ordered.length);
+    activate(ordered[head]);
+    if (step > 0) activate(ordered[partyBouncePosition(step - 1, ordered.length)], 0.5);
+    if (step > 1) {
+      const tail = ordered[partyBouncePosition(step - 2, ordered.length)];
+      if (!levels.has(tail)) activate(tail, 0.25);
+    }
+  } else {
+    const bands = partyAxisGroups(lampIds, effect === "horizontalChaser" ? "x" : "y");
+    bands[step % bands.length].forEach(index => activate(index));
+  }
+
+  const colors = getPartyScheme(group);
+  const minimum = getGroupMinBrightness(group);
+  const maximum = getGroupMaxBrightness(group);
+  ordered.forEach((index, position) => {
+    const par = state.pars[index];
+    const level = levels.get(index) || 0;
+    const color = colors[(step + position) % colors.length];
+    const dimmer = Math.round(minimum + (maximum - minimum) * level);
+    if (group.type === "ambient") {
+      advanceAmbientTransition(group, index, now);
+      ambientTransitions.set(transitionKey(group, index), {
+        start: now,
+        duration: Math.max(800, Math.min(1600, beatInterval * 0.8)),
+        fromColor: /^#[0-9a-f]{6}$/i.test(par.color) ? par.color : color,
+        toColor: color,
+        fromDimmer: par.dimmer,
+        toDimmer: dimmer
+      });
+      delete par._partyFlashUntil;
+    } else {
+      ambientTransitions.delete(transitionKey(group, index));
+      par.color = color;
+      par.dimmer = dimmer;
+      if (level) {
+        par._partyFlashUntil = now + Math.min(110, Math.max(45, beatInterval * 0.25));
+      } else {
+        delete par._partyFlashUntil;
+      }
+    }
+  });
+}
 
 function applyPartyBeat(group, now, beatCount, beatInterval) {
+
+  const movement = nextPartyEffect(group);
+  if (movement) {
+    applyPartyMovement(group, now, beatInterval, movement);
+    return;
+  }
 
   const lampIds =
     Array.isArray(group.lampIds)
@@ -509,90 +587,27 @@ function decayPartyEffects(now) {
 
 function runPartyBeatLoop() {
 
-  if (!partyAnalyser ||
-      !partyFrequencyData) {
-    return;
+  const now = performance.now();
+  let beatTime = now;
+  let isBeat = false;
+  if (state.partyTempoSource === "manual") {
+    const interval = 60000 / state.partyManualBpm;
+    if (nextManualBeat === null) nextManualBeat = now;
+    if (now >= nextManualBeat) {
+      isBeat = true;
+      // Houd de geplande tel aan zodat timervertraging niet steeds beats laat vervallen.
+      beatTime = nextManualBeat + Math.floor((now - nextManualBeat) / interval) * interval;
+      nextManualBeat = beatTime + interval;
+    }
   }
 
-  partyAnalyser.getByteFrequencyData(
-    partyFrequencyData
-  );
-
-  let energy = 0;
-  const binWidth = partyAudioContext.sampleRate / partyAnalyser.fftSize;
-  const firstBassBin = Math.max(1, Math.ceil(40 / binWidth));
-  const lastBassBin = Math.min(
-    partyFrequencyData.length - 1,
-    Math.max(firstBassBin, Math.floor(180 / binWidth))
-  );
-
-  for (
-    let i = firstBassBin;
-    i <= lastBassBin;
-    i++
-  ) {
-
-    energy +=
-      partyFrequencyData[i];
-
-  }
-
-  energy =
-    energy / (lastBassBin - firstBassBin + 1);
-
-  const now =
-    performance.now();
-
-  const activeGroup =
-    state.partyGroups.find(
-      group => group.running
-    );
-
-  const sensitivity =
-    activeGroup
-      ? Number(activeGroup.sensitivity)
-      : 55;
-
-  const threshold = Math.max(
-    2,
-    partyBeatBaseline *
-      (0.01 + (90 - Math.max(20, Math.min(90, sensitivity))) * 0.0007)
-  );
-
-  const isBeat =
-    energy >= 20 &&
-    energy - partyBeatBaseline > threshold &&
-    energy - partyPreviousEnergy >= 0.5 &&
-    now - partyLastBeatTime >= 110;
-
-  partyBeatBaseline = partyBeatBaseline
-    ? partyBeatBaseline + (energy - partyBeatBaseline) * 0.08
-    : energy;
-  partyPreviousEnergy = energy;
-
-  let visualChanged = false;
-  if (isBeat) {
-
-    partyLastBeatTime = now;
-    beatDot.classList.add("active");
-    clearTimeout(beatDotTimer);
-    beatDotTimer = setTimeout(() => {
-      beatDot.classList.remove("active");
-    }, 90);
-
-    state.partyGroups
-      .filter(group => group.running)
-      .forEach(group => {
-        visualChanged = triggerPartyGroupBeat(group, now) || visualChanged;
-      });
-
-  }
+  let visualChanged = isBeat ? publishPartyBeat(now, beatTime) : false;
 
   state.partyGroups
     .filter(group => group.running && partyGroupBeats.get(group.id)?.pending)
     .forEach(group => {
       const previous = partyGroupBeats.get(group.id);
-      if (now - previous.time >= 60000 / getPartyMaxBpm(group)) {
+      if (now - previous.time >= getPartyBeatInterval(group)) {
         visualChanged = triggerPartyGroupBeat(group, now) || visualChanged;
       }
     });
@@ -601,6 +616,20 @@ function runPartyBeatLoop() {
   visualChanged = enforcePartyMinimum() || visualChanged;
   if (visualChanged) renderLampVisuals();
 
+}
+
+function publishPartyBeat(now, beatTime) {
+  partyLastBeatTime = now;
+  beatDot.classList.add("active");
+  clearTimeout(beatDotTimer);
+  beatDotTimer = setTimeout(() => {
+    beatDot.classList.remove("active");
+  }, 90);
+  let changed = false;
+  state.partyGroups.filter(group => group.running).forEach(group => {
+    changed = triggerPartyGroupBeat(group, now, beatTime) || changed;
+  });
+  return changed;
 }
 
 
@@ -684,6 +713,7 @@ function restorePartyLamp(index) {
 
 async function togglePartyGroup(groupId) {
 
+  if (partyTempoBusy) return;
   const group =
     state.partyGroups.find(
       item => item.id === groupId
@@ -700,6 +730,7 @@ async function togglePartyGroup(groupId) {
     );
     group.running = false;
     partyGroupBeats.delete(group.id);
+    partyEffectProgress.delete(group.id);
     ambientColorSteps.delete(group.id);
 
     (group.lampIds || []).forEach(lampIndex => {
@@ -708,21 +739,33 @@ async function togglePartyGroup(groupId) {
     });
     enforcePartyMinimum();
 
+    if (state.partyTempoSource === "manual" && !state.partyGroups.some(item => item.running)) {
+      clearInterval(partyBeatTimer);
+      partyBeatTimer = null;
+      nextManualBeat = null;
+    }
+
   } else {
 
+    setPartyTempoBusy(true);
     try {
 
-      await startPartyMicrophone();
+      if (state.partyTempoSource !== "manual") {
+        await startPartyMicrophone();
+      }
 
     } catch (error) {
 
       console.error(error);
+      await stopPartyMicrophone();
       setMicStatus(false, "Audio-ingang niet beschikbaar");
       alert(
         "Audio-ingang openen mislukt. Controleer de microfoontoegang en de gekozen ingang in Instellingen."
       );
       return;
 
+    } finally {
+      setPartyTempoBusy(false);
     }
 
     const previousOwners = new Map(
@@ -739,6 +782,7 @@ async function togglePartyGroup(groupId) {
       reconcilePartyOwner(lampIndex, previousOwners.get(lampIndex));
     });
     enforcePartyMinimum();
+    startPartyBeatTimer();
 
   }
 
@@ -746,6 +790,213 @@ async function togglePartyGroup(groupId) {
   renderPartyGroups();
   renderLampVisuals();
 
+}
+
+function initializePartyTempoControls() {
+  const sourceSelect = document.getElementById("partyTempoSource");
+  const bpmInput = document.getElementById("partyManualBpm");
+  const bpmLabel = document.getElementById("partyManualBpmLabel");
+
+  function showTempo() {
+    sourceSelect.value = state.partyTempoSource;
+    bpmInput.value = String(state.partyManualBpm);
+    bpmLabel.hidden = state.partyTempoSource !== "manual";
+    if (state.partyTempoSource === "manual") setMicStatus(false, "Handmatig tempo");
+  }
+
+  showTempo();
+  sourceSelect.addEventListener("change", async () => {
+    if (partyTempoBusy) return;
+    const previous = state.partyTempoSource;
+    const next = sourceSelect.value;
+    const hasRunningGroups = state.partyGroups.some(group => group.running);
+    setPartyTempoBusy(true);
+    try {
+      if (next === "detect" && hasRunningGroups) {
+        try {
+          await startPartyMicrophone();
+        } catch (error) {
+          console.error("Beatdetectie starten mislukt:", error);
+          await stopPartyMicrophone();
+          setMicStatus(false, "Handmatig tempo");
+          alert("Beatdetectie starten mislukt. Controleer de microfoontoegang en de gekozen audio-ingang.");
+          showTempo();
+          return;
+        }
+      }
+
+      state.partyTempoSource = next;
+      if (!saveState()) {
+        state.partyTempoSource = previous;
+        if (next === "detect" && hasRunningGroups) await stopPartyMicrophone();
+        alert("De tempobron kon niet worden opgeslagen.");
+        showTempo();
+        return;
+      }
+
+      nextManualBeat = null;
+      partyLastBeatTime = 0;
+      partyGroupBeats.forEach(beat => { delete beat.pending; });
+      if (next === "manual") {
+        await stopPartyMicrophone();
+        setMicStatus(false, "Handmatig tempo");
+        if (!hasRunningGroups && partyBeatTimer !== null) {
+          clearInterval(partyBeatTimer);
+          partyBeatTimer = null;
+        }
+      } else if (!hasRunningGroups) {
+        setMicStatus(false, "Microfoon niet actief");
+      }
+      if (hasRunningGroups) startPartyBeatTimer();
+      showTempo();
+    } finally {
+      setPartyTempoBusy(false);
+    }
+  });
+
+  bpmInput.addEventListener("change", () => {
+    if (!bpmInput.reportValidity()) {
+      bpmInput.value = String(state.partyManualBpm);
+      return;
+    }
+    const previous = state.partyManualBpm;
+    state.partyManualBpm = Number(bpmInput.value);
+    if (!saveState()) {
+      state.partyManualBpm = previous;
+      bpmInput.value = String(previous);
+      alert("Het handmatige BPM kon niet worden opgeslagen.");
+      return;
+    }
+    nextManualBeat = null;
+    partyGroupBeats.forEach(beat => { delete beat.pending; });
+  });
+}
+
+function updateAudioDebugButtons() {
+  const start = document.getElementById("startAudioDebugBtn");
+  const stop = document.getElementById("stopAudioDebugBtn");
+  const status = document.getElementById("audioDebugStatus");
+  if (!start || !stop || !status) return;
+  const live = Boolean(partyAudio?.stream?.getAudioTracks().some(track => track.readyState === "live"));
+  start.disabled = partyTempoBusy || (live && partyAudio.context?.state === "running");
+  stop.disabled = partyTempoBusy || !live;
+  status.textContent = document.getElementById("micStatusText")?.textContent || "Microfoon niet actief";
+}
+
+function initializeAudioDebug() {
+  const modal = document.getElementById("audioDebugModal");
+  const bandContainer = document.getElementById("audioBands");
+  const detector = getPartyDetector();
+  const bandElements = DMXAudio.BANDS.map(band => {
+    const row = document.createElement("div");
+    row.className = "audio-band";
+    const label = document.createElement("span");
+    label.textContent = `${band.label} (${band.low}–${band.high} Hz)`;
+    const meter = document.createElement("progress");
+    meter.max = 1;
+    meter.value = 0;
+    meter.setAttribute("aria-label", `Energie ${band.label}`);
+    const value = document.createElement("span");
+    const indicator = document.createElement("span");
+    indicator.className = "audio-band-beat";
+    indicator.setAttribute("aria-hidden", "true");
+    row.append(label, meter, value, indicator);
+    bandContainer.appendChild(row);
+    return { meter, value, indicator };
+  });
+  const visualizer = new DMXAudio.AudioVisualizer(
+    detector,
+    document.getElementById("audioSpectrum"),
+    bandElements,
+    {
+      bpm: document.getElementById("audioBpm"),
+      confidence: document.getElementById("audioBpmConfidence"),
+      energy: document.getElementById("audioEnergy"),
+      beatConfidence: document.getElementById("audioBeatConfidence"),
+      lastBeat: document.getElementById("audioLastBeat")
+    }
+  );
+  const sensitivity = document.getElementById("audioSensitivity");
+  const threshold = document.getElementById("audioThreshold");
+  const sensitivityValue = document.getElementById("audioSensitivityValue");
+  const thresholdValue = document.getElementById("audioThresholdValue");
+  sensitivity.value = String(state.partyDetectionSensitivity);
+  threshold.value = String(state.partyDetectionThreshold);
+  sensitivityValue.textContent = sensitivity.value;
+  thresholdValue.textContent = `${threshold.value}×`;
+
+  function bindSlider(input, output, key, suffix) {
+    input.addEventListener("input", () => {
+      const previous = state[key];
+      state[key] = Number(input.value);
+      if (!saveState()) {
+        state[key] = previous;
+        input.value = String(previous);
+        alert("De detectie-instelling kon niet worden opgeslagen.");
+      }
+      output.textContent = `${input.value}${suffix}`;
+    });
+  }
+  bindSlider(sensitivity, sensitivityValue, "partyDetectionSensitivity", "");
+  bindSlider(threshold, thresholdValue, "partyDetectionThreshold", "×");
+
+  function closeDebug() {
+    modal.classList.remove("open");
+    visualizer.stop();
+    document.getElementById("openAudioDebugBtn").focus();
+  }
+  document.getElementById("openAudioDebugBtn").addEventListener("click", () => {
+    updateAudioDebugButtons();
+    modal.classList.add("open");
+    visualizer.start();
+    document.getElementById("closeAudioDebugBtn").focus();
+  });
+  document.getElementById("closeAudioDebugBtn").addEventListener("click", closeDebug);
+  modal.addEventListener("click", event => {
+    if (event.target === modal) closeDebug();
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && modal.classList.contains("open")) closeDebug();
+  });
+  document.getElementById("startAudioDebugBtn").addEventListener("click", async () => {
+    if (partyTempoBusy) return;
+    setPartyTempoBusy(true);
+    try {
+      await startPartyMicrophone();
+    } catch (error) {
+      console.error("Audioanalyse starten mislukt:", error);
+      await stopPartyMicrophone();
+      setMicStatus(false, "Audio-ingang niet beschikbaar");
+      alert("Audioanalyse starten mislukt. Controleer de microfoontoegang en de gekozen audio-ingang.");
+    } finally {
+      setPartyTempoBusy(false);
+    }
+  });
+  document.getElementById("stopAudioDebugBtn").addEventListener("click", async () => {
+    if (partyTempoBusy) return;
+    if (state.partyTempoSource === "detect" && state.partyGroups.some(group => group.running) &&
+        !confirm("Actieve partygroepen ontvangen geen beats meer totdat de microfoon opnieuw wordt gestart. Stoppen?")) return;
+    setPartyTempoBusy(true);
+    try {
+      await stopPartyMicrophone();
+      setMicStatus(false, state.partyTempoSource === "manual" ? "Handmatig tempo" : "Microfoon niet actief");
+    } finally {
+      setPartyTempoBusy(false);
+    }
+  });
+
+  window.partyBeatDetection = {
+    onBeat: listener => detector.onBeat(listener),
+    getState: () => ({
+      bpm: detector.bpm,
+      bpmConfidence: detector.bpmConfidence,
+      overallEnergy: detector.overallEnergy,
+      bands: detector.bands.map(band => ({ ...band })),
+      beatConfidence: detector.beatConfidence,
+      lastBeatTimestamp: detector.lastBeatTimestamp,
+      nextBeatTimestamp: detector.nextBeatTimestamp
+    })
+  };
 }
 
 
@@ -757,6 +1008,8 @@ function renderPartyGroups() {
 
   partyGroupsElement.innerHTML =
     "";
+  const settingsContent = document.getElementById("partyGroupSettingsContent");
+  settingsContent.replaceChildren();
 
   state.partyGroups.forEach(group => {
 
@@ -780,6 +1033,20 @@ function renderPartyGroups() {
 
     const identity = document.createElement("div");
     identity.className = "party-group-identity";
+    const summary = document.createElement("div");
+    summary.className = "party-group-name";
+    summary.textContent = group.name;
+    const details = document.createElement("span");
+    details.className = "party-group-type";
+    details.textContent = `${group.type === "blinder" ? "Blinder" : "Ambient"} · ${(group.lampIds || []).length} lampen`;
+    identity.append(summary, details);
+    head.appendChild(identity);
+
+    const settings = document.createElement("div");
+    const nameField = document.createElement("div");
+    nameField.className = "field";
+    const nameLabel = document.createElement("label");
+    nameLabel.textContent = "Groepsnaam";
     const groupName = document.createElement("input");
     groupName.className = "party-group-name-input";
     groupName.type = "text";
@@ -793,8 +1060,20 @@ function renderPartyGroups() {
         return;
       }
       group.name = name;
+      summary.textContent = name;
+      settingsButton.setAttribute("aria-label", `Instellingen voor ${name}`);
+      speedSlider.setAttribute("aria-label", `Maximale snelheid voor ${name}`);
+      deleteButton.setAttribute("aria-label", `Groep ${name} verwijderen`);
+      document.getElementById("partyGroupSettingsTitle").textContent = `Instellingen: ${name}`;
       saveState();
     });
+    nameLabel.appendChild(groupName);
+    nameField.appendChild(nameLabel);
+    settings.appendChild(nameField);
+    const typeField = document.createElement("div");
+    typeField.className = "field";
+    const typeLabel = document.createElement("label");
+    typeLabel.textContent = "Groepstype";
     const groupType = document.createElement("select");
     groupType.className = "party-group-type-select";
     groupType.setAttribute("aria-label", "Groepstype");
@@ -814,8 +1093,9 @@ function renderPartyGroups() {
       saveState();
       renderPartyGroups();
     });
-    identity.append(groupName, groupType);
-    head.appendChild(identity);
+    typeLabel.appendChild(groupType);
+    typeField.appendChild(typeLabel);
+    settings.appendChild(typeField);
 
     const startButton =
       document.createElement("button");
@@ -825,8 +1105,9 @@ function renderPartyGroups() {
 
     startButton.className =
       group.running
-        ? "btn btn-danger"
-        : "btn btn-primary";
+        ? "btn btn-danger party-start-button"
+        : "btn btn-primary party-start-button";
+    startButton.disabled = partyTempoBusy;
 
     startButton.textContent =
       group.running
@@ -845,22 +1126,30 @@ function renderPartyGroups() {
       startButton
     );
 
+    const settingsButton = document.createElement("button");
+    settingsButton.type = "button";
+    settingsButton.className = "btn party-settings-button";
+    settingsButton.textContent = "Instellingen";
+    settingsButton.setAttribute("aria-label", `Instellingen voor ${group.name}`);
+    settingsButton.addEventListener("click", () => openPartyGroupSettings(group.id));
+    head.appendChild(settingsButton);
+
     const deleteButton = document.createElement("button");
     deleteButton.type = "button";
     deleteButton.className = "btn btn-danger";
-    deleteButton.textContent = "×";
+    deleteButton.textContent = "Groep verwijderen";
     deleteButton.title = "Groep verwijderen";
     deleteButton.setAttribute("aria-label", `Groep ${group.name} verwijderen`);
     deleteButton.addEventListener("click", async () => {
       if (!confirm(`Groep "${group.name}" verwijderen?`)) return;
       if (group.running) await togglePartyGroup(group.id);
       state.partyGroups = state.partyGroups.filter(item => item.id !== group.id);
+      closePartyGroupSettings();
       if (!saveState()) {
         alert("De groep is verwijderd, maar de configuratie kon niet worden opgeslagen.");
       }
       renderPartyGroups();
     });
-    head.appendChild(deleteButton);
 
     card.appendChild(
       head
@@ -877,6 +1166,7 @@ function renderPartyGroups() {
 
     const schemeSelect =
       document.createElement("select");
+    schemeSelect.setAttribute("aria-label", "Kleurenschema");
 
     getAllColorSchemes().forEach(
       ({ id: scheme, name }) => {
@@ -936,10 +1226,52 @@ function renderPartyGroups() {
     updateSchemePreview();
     schemeField.appendChild(schemePreview);
 
-    card.appendChild(
+    settings.appendChild(
       schemeField
     );
 
+    const effectsField = document.createElement("div");
+    effectsField.className = "party-effects-field";
+    const effectsTitle = document.createElement("div");
+    effectsTitle.className = "party-effects-title";
+    effectsTitle.textContent = "Effecten";
+    const effectsHint = document.createElement("div");
+    effectsHint.className = "master-subtitle";
+    effectsHint.textContent = "Wisselt willekeurig na 8 beats. Blinder flitst snel; Ambient beweegt vloeiend met maximaal 60 BPM. Zonder selectie blijft het standaardgedrag actief.";
+    const effectsList = document.createElement("div");
+    effectsList.className = "party-effects";
+    effectsList.setAttribute("role", "group");
+    effectsList.setAttribute("aria-label", "Effecten voor deze groep");
+    Object.entries(PARTY_EFFECTS).forEach(([id, name]) => {
+      const label = document.createElement("label");
+      label.className = "party-lamp-check";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = (group.effects || []).includes(id);
+      label.classList.toggle("selected", checkbox.checked);
+      checkbox.addEventListener("change", () => {
+        const previous = group.effects || [];
+        group.effects = checkbox.checked
+          ? [...previous, id]
+          : previous.filter(effect => effect !== id);
+        if (!saveState()) {
+          group.effects = previous;
+          checkbox.checked = !checkbox.checked;
+          alert("De effecten konden niet worden opgeslagen.");
+        }
+        label.classList.toggle("selected", checkbox.checked);
+        ambientLimitHint.hidden = group.type !== "ambient" || !group.effects.length;
+      });
+      label.append(checkbox, document.createTextNode(name));
+      effectsList.appendChild(label);
+    });
+    effectsField.append(effectsTitle, effectsHint, effectsList);
+    settings.appendChild(effectsField);
+
+    const lampsTitle = document.createElement("div");
+    lampsTitle.className = "party-effects-title";
+    lampsTitle.textContent = "Lampen";
+    settings.appendChild(lampsTitle);
     const lampList =
       document.createElement("div");
 
@@ -997,6 +1329,7 @@ function renderPartyGroups() {
               .sort(
                 (a, b) => a - b
               );
+          details.textContent = `${group.type === "blinder" ? "Blinder" : "Ambient"} · ${group.lampIds.length} lampen`;
 
           if (group.running) {
             reconcilePartyOwner(lampIndex, previousOwner);
@@ -1028,7 +1361,7 @@ function renderPartyGroups() {
 
     });
 
-    card.appendChild(
+    settings.appendChild(
       lampList
     );
 
@@ -1082,10 +1415,10 @@ function renderPartyGroups() {
       saveState();
     });
     brightness.append(minLabel, maxLabel);
-    card.appendChild(brightness);
+    settings.appendChild(brightness);
 
     const sensitivity =
-      document.createElement("div");
+      document.createElement("label");
 
     sensitivity.className =
       "party-sensitivity";
@@ -1128,7 +1461,7 @@ function renderPartyGroups() {
       sensitivitySlider
     );
 
-    card.appendChild(
+    settings.appendChild(
       sensitivity
     );
 
@@ -1142,16 +1475,33 @@ function renderPartyGroups() {
     speedSlider.max = "540";
     speedSlider.step = "10";
     speedSlider.value = String(getPartyMaxBpm(group));
+    speedSlider.setAttribute("aria-label", `Maximale snelheid voor ${group.name}`);
     const speedValue = document.createElement("output");
     speedValue.className = "party-speed-value";
     speedValue.textContent = `${speedSlider.value} BPM`;
     speedSlider.addEventListener("input", () => {
+      const previous = getPartyMaxBpm(group);
       group.maxBpm = Number(speedSlider.value);
+      if (!saveState()) {
+        group.maxBpm = previous;
+        speedSlider.value = String(previous);
+        alert("De maximale snelheid kon niet worden opgeslagen.");
+      }
       speedValue.textContent = `${speedSlider.value} BPM`;
-      saveState();
     });
     speedLabel.append(speedText, speedSlider, speedValue);
     card.appendChild(speedLabel);
+    const ambientLimitHint = document.createElement("div");
+    ambientLimitHint.className = "master-subtitle";
+    ambientLimitHint.textContent = "Ambient-effecten gaan maximaal 60 BPM.";
+    ambientLimitHint.hidden = group.type !== "ambient" || !(group.effects || []).length;
+    card.appendChild(ambientLimitHint);
+    settings.appendChild(deleteButton);
+
+    if (editingPartyGroupId === group.id) {
+      document.getElementById("partyGroupSettingsTitle").textContent = `Instellingen: ${group.name}`;
+      settingsContent.appendChild(settings);
+    }
 
     partyGroupsElement.appendChild(
       card
@@ -1161,6 +1511,31 @@ function renderPartyGroups() {
 
 }
 
+function openPartyGroupSettings(groupId) {
+  editingPartyGroupId = groupId;
+  renderPartyGroups();
+  document.getElementById("partyGroupSettingsModal").classList.add("open");
+  document.querySelector("#partyGroupSettingsContent .party-group-name-input")?.focus();
+}
+
+function closePartyGroupSettings() {
+  document.getElementById("partyGroupSettingsModal").classList.remove("open");
+  const groupId = editingPartyGroupId;
+  editingPartyGroupId = null;
+  if (groupId) {
+    const card = Array.from(partyGroupsElement.children).find(item => item.dataset.groupId === groupId);
+    card?.querySelector(".party-settings-button")?.focus();
+  }
+}
+
+document.getElementById("closePartyGroupSettingsBtn").addEventListener("click", closePartyGroupSettings);
+document.getElementById("partyGroupSettingsModal").addEventListener("click", event => {
+  if (event.target.id === "partyGroupSettingsModal") closePartyGroupSettings();
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && editingPartyGroupId) closePartyGroupSettings();
+});
+
 document.getElementById("newPartyGroupBtn").addEventListener("click", () => {
   const group = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
@@ -1168,6 +1543,7 @@ document.getElementById("newPartyGroupBtn").addEventListener("click", () => {
     type: "ambient",
     lampIds: [],
     scheme: "showFlow",
+    effects: [],
     sensitivity: 55,
     running: false
   };
@@ -1177,8 +1553,7 @@ document.getElementById("newPartyGroupBtn").addEventListener("click", () => {
     alert("De groep kon niet worden opgeslagen.");
     return;
   }
-  renderPartyGroups();
-  partyGroupsElement.querySelector(`[data-group-id="${group.id}"] .party-group-name-input`)?.focus();
+  openPartyGroupSettings(group.id);
 });
 
 

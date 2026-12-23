@@ -362,7 +362,9 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 12px;
 
+      margin-top: 12px;
       margin-bottom: 7px;
       padding: 0 3px;
     }
@@ -375,6 +377,11 @@
     .stage-hint {
       font-size: 9px;
       color: var(--muted);
+    }
+
+    .stage-viewport {
+      overflow-x: auto;
+      border-radius: 16px;
     }
 
     .stage {
@@ -543,6 +550,7 @@
 
     .color-buttons {
       display: flex;
+      flex-wrap: wrap;
       justify-content: center;
       gap: 6px;
 
@@ -552,6 +560,7 @@
     .color-btn {
       width: 19px;
       height: 19px;
+      flex: 0 0 19px;
 
       padding: 0;
 
@@ -754,6 +763,21 @@
       box-shadow: 0 0 0 1px rgba(199, 125, 255, .25);
     }
 
+    .scheme-item {
+      display: inline-flex;
+      align-items: center;
+      flex: 0 0 auto;
+      gap: 2px;
+    }
+
+    .scheme-remove {
+      padding: 4px 6px;
+      color: #ff9ab0;
+      background: transparent;
+      border: 0;
+      cursor: pointer;
+    }
+
     .scheme-swatches {
       display: flex;
       gap: 2px;
@@ -787,6 +811,114 @@
       display: flex;
       align-items: center;
       gap: 8px;
+    }
+
+    .party-tempo {
+      display: flex;
+      align-items: end;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 9px;
+    }
+
+    .party-tempo label {
+      display: grid;
+      gap: 4px;
+      color: var(--muted);
+      font-size: 10px;
+    }
+
+    .party-tempo select,
+    .party-tempo input {
+      padding: 6px 8px;
+      color: var(--text);
+      background: #18141e;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      font: inherit;
+      font-size: 12px;
+    }
+
+    .party-tempo input {
+      width: 90px;
+    }
+
+    .party-tempo [hidden] {
+      display: none;
+    }
+
+    .audio-debug-modal {
+      width: min(680px, 100%);
+    }
+
+    .audio-debug-actions,
+    .audio-debug-stats {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 14px;
+      margin-bottom: 12px;
+    }
+
+    .audio-debug-stats {
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .audio-debug-stats strong {
+      color: var(--text);
+    }
+
+    .audio-spectrum {
+      display: block;
+      width: 100%;
+      height: 110px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 12px;
+    }
+
+    .audio-bands {
+      display: grid;
+      gap: 7px;
+      margin-bottom: 14px;
+    }
+
+    .audio-band {
+      display: grid;
+      grid-template-columns: minmax(100px, 1fr) minmax(60px, 2fr) 38px 12px;
+      align-items: center;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 10px;
+    }
+
+    .audio-band progress {
+      width: 100%;
+      height: 8px;
+      accent-color: var(--accent-2);
+    }
+
+    .audio-band-beat {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #403648;
+    }
+
+    .audio-band-beat.active {
+      background: #ff2bd6;
+      box-shadow: 0 0 8px #ff2bd6;
+    }
+
+    .audio-debug-slider {
+      display: grid;
+      grid-template-columns: minmax(120px, 1fr) minmax(80px, 2fr) 45px;
+      align-items: center;
+      gap: 8px;
+      margin-top: 12px;
+      color: var(--muted);
+      font-size: 11px;
     }
 
     .party-panel-title {
@@ -853,7 +985,6 @@
       align-items: center;
       justify-content: space-between;
       gap: 6px;
-      margin-bottom: 8px;
     }
 
     .party-group-identity {
@@ -867,12 +998,12 @@
     .party-group-type-select {
       width: 100%;
       min-width: 0;
-      padding: 5px 6px;
+      padding: 9px 10px;
       color: var(--text);
       background: #18141e;
       border: 1px solid var(--border);
       border-radius: 6px;
-      font-size: 9px;
+      font-size: 14px;
     }
 
     .party-group-type-select {
@@ -880,15 +1011,16 @@
     }
 
     .party-group-name {
-      font-size: 11px;
+      font-size: 12px;
       font-weight: 800;
+      overflow-wrap: anywhere;
     }
 
     .party-group-type {
       display: block;
       margin-top: 2px;
       color: var(--muted);
-      font-size: 8px;
+      font-size: 10px;
       font-weight: 500;
     }
 
@@ -897,6 +1029,23 @@
       flex-wrap: wrap;
       gap: 5px;
       margin: 8px 0;
+    }
+
+    .party-effects-title {
+      color: var(--text);
+      font-size: 10px;
+      font-weight: 700;
+    }
+
+    .party-effects-field {
+      margin-bottom: 14px;
+    }
+
+    .party-effects {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 8px;
     }
 
     .party-lamp-check {
@@ -908,7 +1057,7 @@
       background: #18141e;
       border: 1px solid var(--border);
       border-radius: 7px;
-      font-size: 9px;
+      font-size: 11px;
       cursor: pointer;
     }
 
@@ -920,6 +1069,7 @@
     .party-lamp-check input {
       width: 12px;
       height: 12px;
+      margin: 0;
       accent-color: var(--accent-2);
     }
 
@@ -929,11 +1079,15 @@
       gap: 7px;
       margin-top: 8px;
       color: var(--muted);
-      font-size: 8px;
+      font-size: 11px;
     }
 
     .party-sensitivity input {
       min-width: 80px;
+    }
+
+    .party-sensitivity span {
+      white-space: nowrap;
     }
 
     .party-speed-value {
@@ -944,6 +1098,7 @@
 
     .party-scheme-preview {
       display: flex;
+      flex-wrap: wrap;
       gap: 5px;
       margin-top: 7px;
     }
@@ -1048,6 +1203,11 @@
       font-size: 10px;
     }
 
+    .preset-lamp input {
+      margin: 0;
+      accent-color: var(--accent-2);
+    }
+
     .party-brightness {
       display: flex;
       gap: 8px;
@@ -1058,7 +1218,7 @@
       flex: 1;
       min-width: 0;
       color: var(--muted);
-      font-size: 9px;
+      font-size: 11px;
     }
 
     .party-brightness input {
@@ -1069,6 +1229,7 @@
       background: #18141e;
       border: 1px solid var(--border);
       border-radius: 6px;
+      font-size: 14px;
     }
 
     @media (max-width: 760px) {
@@ -1089,6 +1250,7 @@
       flex-shrink: 0;
       align-items: center;
       justify-content: space-between;
+      gap: 12px;
 
       padding: 16px 17px;
 
@@ -1096,6 +1258,7 @@
     }
 
     .modal-title {
+      margin: 0;
       font-size: 14px;
       font-weight: 800;
     }
@@ -1117,7 +1280,7 @@
       margin-top: 7px;
     }
 
-    .field label {
+    .field > label {
       display: block;
 
       margin-bottom: 6px;
@@ -1126,8 +1289,8 @@
       font-weight: 700;
     }
 
-    .field input,
-    .field select {
+    .field > input,
+    .field > select {
       width: 100%;
 
       padding: 9px 10px;
@@ -1155,6 +1318,12 @@
     .modal-footer-right {
       display: flex;
       gap: 7px;
+      margin-left: auto;
+    }
+
+    :is(button, input, select, .stage-viewport):focus-visible {
+      outline: 2px solid var(--accent-2);
+      outline-offset: 2px;
     }
 
     @media (max-width: 700px) {
@@ -1163,9 +1332,13 @@
         padding: 6px;
       }
 
-      .brand-subtitle,
-      .status {
+      .brand-subtitle {
         display: none;
+      }
+
+      .topbar,
+      .top-actions {
+        flex-wrap: wrap;
       }
 
       .master-panel {
@@ -1188,10 +1361,6 @@
     }
 
     @media (max-width: 460px) {
-
-      .stage-hint {
-        display: none;
-      }
 
       .brand-title {
         font-size: 14px;
@@ -1283,6 +1452,7 @@
 
       <input
         id="masterSlider"
+        aria-label="Master dimmer"
         type="range"
         min="0"
         max="100"
@@ -1305,27 +1475,6 @@
 
   <main class="stage-wrap">
 
-    <div class="stage-header">
-
-      <div class="stage-title">
-        Lichtplan
-      </div>
-
-      <div class="stage-hint">
-        Sleep lampen en presets om ze te verplaatsen
-      </div>
-
-      <button class="btn" type="button" id="newPresetBtn">
-        Preset opslaan
-      </button>
-
-    </div>
-
-    <div
-      class="stage"
-      id="stage"
-    ></div>
-
     <div
       class="scheme-bar"
       id="schemePicker"
@@ -1342,8 +1491,23 @@
             <span class="beat-dot" id="beatDot" aria-hidden="true"></span>
             <span>Beat</span>
           </div>
+          <button class="btn" type="button" id="openAudioDebugBtn">Audioanalyse</button>
           <button class="btn" type="button" id="newPartyGroupBtn">+ Groep</button>
         </div>
+      </div>
+      <div class="party-tempo">
+        <label for="partyTempoSource">
+          Tempobron
+          <select id="partyTempoSource">
+            <option value="detect">Beatdetectie</option>
+            <option value="manual">Handmatig BPM</option>
+          </select>
+        </label>
+        <label for="partyManualBpm" id="partyManualBpmLabel" hidden>
+          Handmatig BPM
+          <input id="partyManualBpm" type="number" min="30" max="540" step="1" required>
+        </label>
+        <div class="master-subtitle">Groepsmaxima en Ambient-limieten blijven gelden.</div>
       </div>
       <div class="master-subtitle">
         Kies per groep Blinder of Ambient. Bij gedeelde lampen hebben Blinder-groepen voorrang.
@@ -1353,6 +1517,18 @@
       </div>
       <div class="party-groups" id="partyGroups"></div>
     </section>
+
+    <div class="stage-header">
+      <div>
+        <div class="stage-title">Lichtplan</div>
+        <div class="stage-hint">Sleep lampen en presets om ze te verplaatsen. Scrol horizontaal voor de rest van het lichtplan.</div>
+      </div>
+      <button class="btn" type="button" id="newPresetBtn">Preset opslaan</button>
+    </div>
+
+    <div class="stage-viewport" tabindex="0" role="region" aria-label="Lichtplan, horizontaal scrollbaar">
+      <div class="stage" id="stage"></div>
+    </div>
 
   </main>
 
@@ -1366,17 +1542,18 @@
   id="settingsModal"
 >
 
-  <div class="modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
 
     <div class="modal-head">
 
-      <div class="modal-title">
+      <div class="modal-title" id="settingsTitle">
         Instellingen
       </div>
 
       <button
         class="btn icon-btn"
         id="closeSettingsBtn"
+        aria-label="Sluiten"
       >
         ×
       </button>
@@ -1500,16 +1677,16 @@
         <div class="master-subtitle" id="importConfigStatus" role="status" aria-live="polite"></div>
       </div>
 
+      <div class="field">
+        <button class="btn btn-danger" type="button" id="resetBtn">
+          Standaardinstellingen herstellen
+        </button>
+        <div class="master-subtitle">Wist de volledige configuratie, inclusief groepen, presets en eigen kleurenschema's.</div>
+      </div>
+
     </div>
 
     <div class="modal-footer">
-
-      <button
-        class="btn btn-danger"
-        id="resetBtn"
-      >
-        Reset app
-      </button>
 
       <div class="modal-footer-right">
 
@@ -1535,14 +1712,66 @@
 
 </div>
 
+<div class="modal-backdrop" id="audioDebugModal">
+  <div class="modal audio-debug-modal" role="dialog" aria-modal="true" aria-labelledby="audioDebugTitle">
+    <div class="modal-head">
+      <div>
+        <h2 class="modal-title" id="audioDebugTitle">Audioanalyse</h2>
+        <div class="master-subtitle">Kick en snare sturen de partygroepen aan; alle banden zijn zichtbaar.</div>
+      </div>
+      <button class="btn icon-btn" type="button" id="closeAudioDebugBtn" aria-label="Sluiten">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="audio-debug-actions">
+        <button class="btn btn-primary" type="button" id="startAudioDebugBtn">Microfoon starten</button>
+        <button class="btn" type="button" id="stopAudioDebugBtn">Microfoon stoppen</button>
+        <span class="master-subtitle" id="audioDebugStatus" role="status"></span>
+      </div>
+      <canvas class="audio-spectrum" id="audioSpectrum" width="640" height="110" role="img" aria-label="Frequentiespectrum"></canvas>
+      <div class="audio-bands" id="audioBands" aria-label="Frequentiebanden"></div>
+      <div class="audio-debug-stats">
+        <span>Tempo: <strong id="audioBpm">—</strong></span>
+        <span>BPM-betrouwbaarheid: <strong id="audioBpmConfidence">0%</strong></span>
+        <span>Energie: <strong id="audioEnergy">0%</strong></span>
+        <span>Beat-betrouwbaarheid: <strong id="audioBeatConfidence">0%</strong></span>
+        <span>Laatste beat (sinds laden): <strong id="audioLastBeat">—</strong></span>
+      </div>
+      <label class="audio-debug-slider">
+        Algemene gevoeligheid
+        <input id="audioSensitivity" type="range" min="20" max="90" step="1">
+        <output id="audioSensitivityValue"></output>
+      </label>
+      <label class="audio-debug-slider">
+        Drempelfactor
+        <input id="audioThreshold" type="range" min="0.5" max="3" step="0.1">
+        <output id="audioThresholdValue"></output>
+      </label>
+      <div class="master-subtitle">Hogere drempel vermindert valse detecties. Gevoeligheid van de eerste actieve groep blijft meewegen.</div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="partyGroupSettingsModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="partyGroupSettingsTitle">
+    <div class="modal-head">
+      <div>
+        <h2 class="modal-title" id="partyGroupSettingsTitle">Groepsinstellingen</h2>
+        <div class="master-subtitle">Wijzigingen worden direct opgeslagen.</div>
+      </div>
+      <button class="btn icon-btn" type="button" id="closePartyGroupSettingsBtn" aria-label="Sluiten">×</button>
+    </div>
+    <div class="modal-body" id="partyGroupSettingsContent"></div>
+  </div>
+</div>
+
 <div class="modal-backdrop" id="colorSchemeModal">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="colorSchemeTitle">
-    <div class="modal-header">
+    <div class="modal-head">
       <div>
         <h2 class="modal-title" id="colorSchemeTitle">Kleurenschema maken</h2>
-        <div class="modal-subtitle">Voeg zoveel kleuren toe als je wilt; minstens één kleur is nodig.</div>
+        <div class="master-subtitle">Voeg zoveel kleuren toe als je wilt; minstens één kleur is nodig.</div>
       </div>
-      <button class="modal-close" type="button" id="closeColorSchemeBtn" aria-label="Sluiten">×</button>
+      <button class="btn icon-btn" type="button" id="closeColorSchemeBtn" aria-label="Sluiten">×</button>
     </div>
     <div class="modal-body">
       <div class="field">
@@ -1567,12 +1796,12 @@
 
 <div class="modal-backdrop" id="presetModal">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="presetTitle">
-    <div class="modal-header">
+    <div class="modal-head">
       <div>
         <h2 class="modal-title" id="presetTitle">Preset opslaan</h2>
-        <div class="modal-subtitle">Kies welke lampen in deze preset meedoen.</div>
+        <div class="master-subtitle">Kies welke lampen in deze preset meedoen.</div>
       </div>
-      <button class="modal-close" type="button" id="closePresetBtn" aria-label="Sluiten">×</button>
+      <button class="btn icon-btn" type="button" id="closePresetBtn" aria-label="Sluiten">×</button>
     </div>
     <div class="modal-body">
       <div class="field">
@@ -1599,6 +1828,7 @@
 <script src="dmx/dmx.js"></script>
 
 <script src="dmx/dmx-state.js"></script>
+<script src="dmx/dmx-audio.js"></script>
 <script src="dmx/dmx-party.js"></script>
 <script src="dmx/dmx-presets.js"></script>
 <script src="dmx/dmx-ui.js"></script>

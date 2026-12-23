@@ -7,7 +7,23 @@ function constrainPresetTiles() {
   });
 }
 
-window.addEventListener("resize", constrainPresetTiles);
+function fitStageToFixtures() {
+  const viewport = stage.parentElement;
+  const scrollLeft = viewport?.scrollLeft || 0;
+  stage.style.minWidth = "";
+  stage.style.minHeight = "";
+  const fixtures = Array.from(stage.querySelectorAll(".fixture"));
+  const right = fixtures.reduce((max, tile) => Math.max(max, tile.offsetLeft + tile.offsetWidth + 12), 0);
+  const bottom = fixtures.reduce((max, tile) => Math.max(max, tile.offsetTop + tile.offsetHeight + 12), 0);
+  if (right > stage.clientWidth) stage.style.minWidth = `${right + 2}px`;
+  if (bottom > stage.clientHeight) stage.style.minHeight = `${bottom + 2}px`;
+  if (viewport) viewport.scrollLeft = scrollLeft;
+}
+
+window.addEventListener("resize", () => {
+  fitStageToFixtures();
+  constrainPresetTiles();
+});
 
 function expandStageForPresets() {
   const bottom = Array.from(stage.querySelectorAll(".preset-card"))
