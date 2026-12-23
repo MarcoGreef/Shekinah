@@ -294,9 +294,6 @@ function createPar(
     }
   );
 
-  addSliderIntervalHandlers(slider);
-
-
   slider.addEventListener(
     "input",
     event => {
@@ -702,9 +699,6 @@ function createDimmer(
     addressInput
   );
 
-  addSliderIntervalHandlers(slider);
-
-
   slider.addEventListener(
     "input",
     event => {
@@ -940,9 +934,6 @@ masterSlider.addEventListener(
   }
 );
 
-addSliderIntervalHandlers(masterSlider);
-
-
 /* SETTINGS */
 
 let settingsSaving = false;
@@ -1036,15 +1027,14 @@ function openSettings() {
   dimmerCountInput.value =
     state.dimmerCount;
 
-  frameIntervalInput.value =
-    state.frameInterval;
+  frameRateInput.value =
+    state.frameRate;
 
   partyMinBrightnessInput.value =
     state.partyMinBrightness;
   partyMinBrightnessInput.setCustomValidity("");
 
-  schemeInput.value =
-    state.scheme;
+  populateSchemeSelect(schemeInput, state.scheme);
 
   showAudioInputs([], state.audioInputId || "");
   audioInputStatus.textContent = "Audio-ingangen ophalen...";
@@ -1062,7 +1052,6 @@ function closeSettings() {
   if (settingsSaving) {
     return;
   }
-
   settingsModal.classList.remove(
     "open"
   );
@@ -1116,6 +1105,9 @@ saveSettingsBtn.addEventListener(
     if (settingsSaving) {
       return;
     }
+    if (!frameRateInput.reportValidity()) {
+      return;
+    }
     const conflictingGroup = state.partyGroups.find(group =>
       group.minBrightness == null &&
       Number(partyMinBrightnessInput.value) > getGroupMaxBrightness(group)
@@ -1161,12 +1153,7 @@ saveSettingsBtn.addEventListener(
     const newScheme =
       schemeInput.value;
 
-    const newFrameInterval =
-      clamp(
-        Number(frameIntervalInput.value) || 1000,
-        25,
-        5000
-      );
+    const newFrameRate = Number(frameRateInput.value);
 
 
     state.parCount =
@@ -1180,31 +1167,25 @@ saveSettingsBtn.addEventListener(
       false
     );
 
-    state.frameInterval =
-      newFrameInterval;
+    state.frameRate =
+      newFrameRate;
 
     const previousPartyMinimum = state.partyMinBrightness;
     state.partyMinBrightness = Number(partyMinBrightnessInput.value);
 
     state.audioInputId = newAudioInputId;
 
-    setDMXFrameInterval(
-      state.frameInterval
-    );
+    setDMXFrameRate(state.frameRate);
 
 
     ensureFixtures();
 
-    const partyOutputChanged = enforcePartyMinimum(previousPartyMinimum);
+    enforcePartyMinimum(previousPartyMinimum);
 
     saveState();
 
     render();
     renderPartyGroups();
-
-    if (partyOutputChanged) {
-      sendPartyOutput();
-    }
 
     closeSettings();
 
@@ -1265,6 +1246,9 @@ connectBtn.addEventListener(
 
       await window.dmx.connect();
 
+      if (!window.dmx.connected) {
+        return;
+      }
 
       connectionStatus.classList.add(
         "connected"
@@ -1279,21 +1263,6 @@ connectBtn.addEventListener(
       connectBtn.disabled =
         true;
 
-
-      /*
-        Eén volledige update.
-        Daarna neemt de vaste DMX-loop
-        het over.
-      */
-
-      if (
-        typeof window.dmx.sendAll ===
-        "function"
-      ) {
-
-        window.dmx.sendAll();
-
-      }
 
     } catch (error) {
 
@@ -1313,9 +1282,7 @@ connectBtn.addEventListener(
 
 loadState();
 
-setDMXFrameInterval(
-  state.frameInterval
-);
+setDMXFrameRate(state.frameRate);
 
 render();
 renderPartyGroups();

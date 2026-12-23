@@ -51,10 +51,56 @@ const COLOR_SCHEMES = {
     "#DB2777",
     "#F97316",
     "#FFFFFF"
+  ],
+
+  showFlow: [
+    "#0B1F4D",
+    "#1D4ED8",
+    "#0F9D9A",
+    "#F59E0B",
+    "#FFF1D0"
   ]
 
 };
 
+function defaultPartyGroups() {
+  return [
+    {
+      id: "blinder",
+      name: "Blinder",
+      type: "blinder",
+      lampIds: [0, 1, 2, 3],
+      scheme: "djParty",
+      sensitivity: 65,
+      running: false
+    },
+    {
+      id: "ambientLeft",
+      name: "Ambient links",
+      type: "ambient",
+      lampIds: [0, 2],
+      scheme: "oceanWorship",
+      sensitivity: 55,
+      running: false
+    },
+    {
+      id: "ambientRight",
+      name: "Ambient rechts",
+      type: "ambient",
+      lampIds: [1, 3],
+      scheme: "purpleGold",
+      sensitivity: 55,
+      running: false
+    }
+  ];
+}
+
+function normalizePartyGroupType(group) {
+  if (group.type === "blinder" || group.type === "ambient") {
+    return group.type;
+  }
+  return group.id === "blinder" ? "blinder" : "ambient";
+}
 
 const LEGACY_SCHEMES = {
   purple: [
@@ -119,7 +165,7 @@ let state = {
 
   master: 100,
 
-  frameInterval: 1000,
+  frameRate: 40,
 
   partyMinBrightness: 35,
 
@@ -131,35 +177,9 @@ let state = {
 
   presets: [],
 
-  partyGroups: [
-    {
-      id: "blinder",
-      name: "Blinder",
-      type: "Harde beatflits",
-      lampIds: [0, 1, 2, 3],
-      scheme: "djParty",
-      sensitivity: 65,
-      running: false
-    },
-    {
-      id: "ambientLeft",
-      name: "Ambient links",
-      type: "Langzame kleuren",
-      lampIds: [0, 2],
-      scheme: "oceanWorship",
-      sensitivity: 55,
-      running: false
-    },
-    {
-      id: "ambientRight",
-      name: "Ambient rechts",
-      type: "Tegenbewegende kleuren",
-      lampIds: [1, 3],
-      scheme: "purpleGold",
-      sensitivity: 55,
-      running: false
-    }
-  ]
+  customColorSchemes: {},
+
+  partyGroups: defaultPartyGroups()
 
 };
 
@@ -217,8 +237,8 @@ const parCountInput =
 const dimmerCountInput =
   document.getElementById("dimmerCount");
 
-const frameIntervalInput =
-  document.getElementById("frameInterval");
+const frameRateInput =
+  document.getElementById("frameRate");
 
 const partyMinBrightnessInput =
   document.getElementById("partyMinBrightness");
@@ -283,41 +303,40 @@ function loadState() {
         state.presets = [];
       }
 
-      if (
-        !Array.isArray(state.partyGroups) ||
-        state.partyGroups.length !== 3
-      ) {
-        state.partyGroups =
-          [
-            {
-              id: "blinder",
-              name: "Blinder",
-              type: "Harde beatflits",
-              lampIds: [0, 1, 2, 3],
-              scheme: "djParty",
-              sensitivity: 65,
-              running: false
-            },
-            {
-              id: "ambientLeft",
-              name: "Ambient links",
-              type: "Langzame kleuren",
-              lampIds: [0, 2],
-              scheme: "oceanWorship",
-              sensitivity: 55,
-              running: false
-            },
-            {
-              id: "ambientRight",
-              name: "Ambient rechts",
-              type: "Tegenbewegende kleuren",
-              lampIds: [1, 3],
-              scheme: "purpleGold",
-              sensitivity: 55,
-              running: false
-            }
-          ];
+      if (!Array.isArray(state.partyGroups)) {
+        console.error("Ongeldige Party Mode-groepen in opgeslagen configuratie.");
+        state.partyGroups = defaultPartyGroups();
       }
+
+      const savedGroups = state.partyGroups;
+      state.partyGroups = savedGroups
+        .filter(group => group && typeof group === "object");
+      if (state.partyGroups.length !== savedGroups.length) {
+        console.error("Ongeldige Party Mode-groepen overgeslagen.");
+      }
+      state.partyGroups = state.partyGroups
+        .map(group => ({
+          ...group,
+          type: normalizePartyGroupType(group),
+          running: false
+        }));
+
+      if (!state.customColorSchemes || typeof state.customColorSchemes !== "object" ||
+        Array.isArray(state.customColorSchemes)) {
+        console.error("Ongeldige eigen kleurenschema's in opgeslagen configuratie.");
+        state.customColorSchemes = {};
+      }
+
+      const savedColorSchemes = Object.entries(state.customColorSchemes);
+      const validColorSchemes = savedColorSchemes.filter(([, scheme]) =>
+          scheme && typeof scheme.name === "string" && scheme.name.trim() &&
+          Array.isArray(scheme.colors) && scheme.colors.length > 0 &&
+          scheme.colors.every(color => typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color))
+      );
+      if (validColorSchemes.length !== savedColorSchemes.length) {
+        console.error("Ongeldige eigen kleurenschema's overgeslagen.");
+      }
+      state.customColorSchemes = Object.fromEntries(validColorSchemes);
 
     }
 
@@ -336,7 +355,7 @@ function loadState() {
     });
   }
 
-  if (!COLOR_SCHEMES[state.scheme]) {
+  if (!COLOR_SCHEMES[state.scheme] && !state.customColorSchemes?.[state.scheme]) {
 
     switchColorScheme(
       "deepWorship",
@@ -356,11 +375,11 @@ function loadState() {
 
   ensureFixtures();
 
-  state.frameInterval = clamp(
-    Number(state.frameInterval) || 1000,
-    25,
-    5000
-  );
+  if (!Number.isInteger(state.frameRate) || state.frameRate < 1 || state.frameRate > 40) {
+    console.error("Ongeldige opgeslagen DMX-frequentie; 40 Hz wordt gebruikt.");
+    state.frameRate = 40;
+  }
+  delete state.frameInterval;
 
   state.partyMinBrightness = clamp(
     Math.round(Number(state.partyMinBrightness) || 35),
@@ -378,22 +397,43 @@ function getSchemeColors(scheme) {
   }
 
   return COLOR_SCHEMES[scheme] ||
+    state.customColorSchemes?.[scheme]?.colors ||
     COLOR_SCHEMES.deepWorship;
 
+}
+
+function getAllColorSchemes() {
+  const labels = {
+    djParty: "DJ Party",
+    deepWorship: "Deep Worship",
+    oceanWorship: "Ocean Worship",
+    purpleGold: "Purple & Gold",
+    earthSky: "Earth & Sky",
+    modernWorship: "Modern Worship",
+    showFlow: "Show Flow"
+  };
+  const schemes = Object.entries(COLOR_SCHEMES).map(([id, colors]) => ({
+    id,
+    name: labels[id] || id.replace(/([A-Z])/g, " $1"),
+    colors
+  }));
+  Object.entries(state.customColorSchemes || {}).forEach(([id, scheme]) => {
+    schemes.push({ id, name: scheme.name, colors: scheme.colors });
+  });
+  return schemes;
 }
 
 
 function switchColorScheme(newScheme, shouldRender = true) {
 
-  if (!COLOR_SCHEMES[newScheme]) {
+  if (!COLOR_SCHEMES[newScheme] && !state.customColorSchemes?.[newScheme]) {
     newScheme = "deepWorship";
   }
 
   const oldColors =
     getSchemeColors(state.scheme);
 
-  const newColors =
-    COLOR_SCHEMES[newScheme];
+  const selectedColors = getSchemeColors(newScheme);
 
   state.pars.forEach(par => {
 
@@ -405,11 +445,11 @@ function switchColorScheme(newScheme, shouldRender = true) {
         color => color.toLowerCase() === oldColor
       );
 
-    if (colorIndex < 0 || colorIndex >= newColors.length) {
+    if (colorIndex < 0 || colorIndex >= selectedColors.length) {
       colorIndex = 0;
     }
 
-    par.color = newColors[colorIndex];
+    par.color = selectedColors[colorIndex];
 
   });
 
@@ -438,19 +478,10 @@ function switchColorScheme(newScheme, shouldRender = true) {
 
 function renderSchemePicker() {
 
-  const labels = {
-    djParty: "DJ Party",
-    deepWorship: "Deep Worship",
-    oceanWorship: "Ocean Worship",
-    purpleGold: "Purple & Gold",
-    earthSky: "Earth & Sky",
-    modernWorship: "Modern Worship"
-  };
-
   schemePicker.innerHTML = "";
 
-  Object.entries(COLOR_SCHEMES).forEach(
-    ([scheme, colors]) => {
+  getAllColorSchemes().forEach(
+    ({ id: scheme, name, colors }) => {
 
       const button =
         document.createElement("button");
@@ -461,10 +492,10 @@ function renderSchemePicker() {
         "active",
         scheme === state.scheme
       );
-      button.title = labels[scheme];
+      button.title = name;
       button.setAttribute(
         "aria-label",
-        labels[scheme]
+        name
       );
 
       const swatches =
@@ -484,9 +515,7 @@ function renderSchemePicker() {
       });
 
       button.appendChild(swatches);
-      button.appendChild(
-        document.createTextNode(labels[scheme])
-      );
+      button.appendChild(document.createTextNode(name));
 
       button.addEventListener("click", () => {
         switchColorScheme(scheme);
@@ -497,67 +526,111 @@ function renderSchemePicker() {
     }
   );
 
+  const createButton = document.createElement("button");
+  createButton.type = "button";
+  createButton.className = "scheme-button";
+  createButton.textContent = "+ Nieuw kleurenschema";
+  createButton.addEventListener("click", openColorSchemeModal);
+  schemePicker.appendChild(createButton);
+
 }
 
+const colorSchemeModal = document.getElementById("colorSchemeModal");
+const colorSchemeNameInput = document.getElementById("colorSchemeName");
+const colorSchemeColors = document.getElementById("colorSchemeColors");
+const colorSchemeError = document.getElementById("colorSchemeError");
 
-function setDMXFrameInterval(milliseconds) {
+function updateColorRemoveButtons() {
+  const rows = Array.from(colorSchemeColors.children);
+  rows.forEach(row => {
+    row.querySelector("button").disabled = rows.length === 1;
+  });
+}
 
-  if (
-    window.dmx &&
-    typeof window.dmx.setFrameInterval === "function"
-  ) {
+function addColorInput(color = "#1D4ED8") {
+  const row = document.createElement("div");
+  row.className = "color-scheme-row";
+  const input = document.createElement("input");
+  input.type = "color";
+  input.value = color;
+  input.setAttribute("aria-label", "Kleur");
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "btn btn-danger";
+  remove.textContent = "Verwijderen";
+  remove.addEventListener("click", () => {
+    row.remove();
+    updateColorRemoveButtons();
+  });
+  row.append(input, remove);
+  colorSchemeColors.appendChild(row);
+  updateColorRemoveButtons();
+}
 
-    window.dmx.setFrameInterval(milliseconds);
+function openColorSchemeModal() {
+  colorSchemeNameInput.value = "";
+  colorSchemeError.textContent = "";
+  colorSchemeColors.replaceChildren();
+  ["#0B1F4D", "#1D4ED8", "#0F9D9A", "#F59E0B", "#FFF1D0"].forEach(addColorInput);
+  colorSchemeModal.classList.add("open");
+  colorSchemeNameInput.focus();
+}
 
+function closeColorSchemeModal() {
+  colorSchemeModal.classList.remove("open");
+}
+
+document.getElementById("closeColorSchemeBtn").addEventListener("click", closeColorSchemeModal);
+document.getElementById("cancelColorSchemeBtn").addEventListener("click", closeColorSchemeModal);
+document.getElementById("addColorBtn").addEventListener("click", () => addColorInput());
+colorSchemeModal.addEventListener("click", event => {
+  if (event.target === colorSchemeModal) closeColorSchemeModal();
+});
+colorSchemeNameInput.addEventListener("input", () => {
+  colorSchemeNameInput.setCustomValidity("");
+  colorSchemeError.textContent = "";
+});
+document.getElementById("saveColorSchemeBtn").addEventListener("click", () => {
+  const name = colorSchemeNameInput.value.trim();
+  colorSchemeNameInput.setCustomValidity(name ? "" : "Vul een naam in.");
+  if (!colorSchemeNameInput.reportValidity()) return;
+  if (!colorSchemeColors.children.length) {
+    colorSchemeError.textContent = "Voeg minstens één kleur toe.";
+    return;
+  }
+  if (getAllColorSchemes().some(scheme => scheme.name.toLowerCase() === name.toLowerCase())) {
+    colorSchemeError.textContent = "Er bestaat al een kleurenschema met deze naam.";
+    return;
   }
 
+  const id = `custom-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const colors = Array.from(colorSchemeColors.querySelectorAll('input[type="color"]'))
+    .map(input => input.value);
+  state.customColorSchemes[id] = { name, colors };
+  if (!saveState()) {
+    delete state.customColorSchemes[id];
+    colorSchemeError.textContent = "Het kleurenschema kon niet worden opgeslagen.";
+    return;
+  }
+  closeColorSchemeModal();
+  switchColorScheme(id);
+});
+
+function populateSchemeSelect(select, selected) {
+  select.replaceChildren();
+  getAllColorSchemes().forEach(({ id, name }) => {
+    select.add(new Option(name, id));
+  });
+  select.value = selected;
 }
 
 
-function startSliderInteraction() {
-
-  setDMXFrameInterval(
-    Math.min(
-      5000,
-      state.frameInterval * 2
-    )
-  );
-
-}
-
-
-function stopSliderInteraction() {
-
-  setDMXFrameInterval(
-    state.frameInterval
-  );
-
-}
-
-
-function addSliderIntervalHandlers(slider) {
-
-  slider.addEventListener(
-    "pointerdown",
-    event => {
-
-      event.stopPropagation();
-
-      startSliderInteraction();
-
-    }
-  );
-
-  slider.addEventListener(
-    "pointerup",
-    stopSliderInteraction
-  );
-
-  slider.addEventListener(
-    "pointercancel",
-    stopSliderInteraction
-  );
-
+function setDMXFrameRate(rate) {
+  if (!window.dmx || typeof window.dmx.setFrameRate !== "function") {
+    console.error("DMX-controller is niet geladen; frequentie kan niet worden ingesteld.");
+    return;
+  }
+  window.dmx.setFrameRate(rate);
 }
 
 
@@ -773,16 +846,27 @@ function validateImportedConfig(config) {
     Number.isFinite(value) && value >= min && value <= max;
   const integerIn = (value, min, max) => Number.isInteger(value) && numberIn(value, min, max);
   const colorIsValid = value => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
+  requireConfig(isObject(config), "De configuratie moet een JSON-object zijn.");
+  const customSchemes = config.customColorSchemes ?? {};
+  const customSchemesAreValid = isObject(customSchemes) &&
+    Object.entries(customSchemes).every(([id, scheme]) =>
+      id.length > 0 && isObject(scheme) && typeof scheme.name === "string" &&
+      scheme.name.trim().length > 0 && Array.isArray(scheme.colors) &&
+      scheme.colors.length > 0 && scheme.colors.every(colorIsValid)
+    );
   const schemeIsValid = value => typeof value === "string" &&
-    (Object.hasOwn(COLOR_SCHEMES, value) || Object.hasOwn(LEGACY_SCHEMES, value));
+    (Object.hasOwn(COLOR_SCHEMES, value) || Object.hasOwn(LEGACY_SCHEMES, value) ||
+      Object.hasOwn(customSchemes, value));
   const positionIsValid = value => numberIn(value.x, 0, 10000000) && numberIn(value.y, 0, 10000000);
   const brightnessIsValid = value => numberIn(value, 0, 100);
 
-  requireConfig(isObject(config), "De configuratie moet een JSON-object zijn.");
   requireConfig(integerIn(config.parCount, 0, 30) && integerIn(config.dimmerCount, 0, 32),
     "Ongeldige aantallen lampen.");
-  requireConfig(Object.hasOwn(COLOR_SCHEMES, config.scheme) &&
-    brightnessIsValid(config.master) && numberIn(config.frameInterval, 25, 5000) &&
+  requireConfig(customSchemesAreValid && (Object.hasOwn(COLOR_SCHEMES, config.scheme) ||
+    Object.hasOwn(customSchemes, config.scheme)) &&
+    brightnessIsValid(config.master) &&
+    (integerIn(config.frameRate, 1, 40) ||
+      (config.frameRate === undefined && numberIn(config.frameInterval, 25, 5000))) &&
     integerIn(config.partyMinBrightness, 1, 100) && typeof config.audioInputId === "string",
     "Ongeldige algemene instellingen.");
   requireConfig(Array.isArray(config.pars) && config.pars.length === config.parCount &&
@@ -794,19 +878,24 @@ function validateImportedConfig(config) {
       brightnessIsValid(dimmer.dimmer) && positionIsValid(dimmer)),
     "Ongeldige dimmerinstellingen.");
 
-  const groupIds = ["blinder", "ambientLeft", "ambientRight"];
-  requireConfig(Array.isArray(config.partyGroups) && config.partyGroups.length === groupIds.length &&
-    groupIds.every(id => config.partyGroups.filter(group => isObject(group) && group.id === id).length === 1) &&
+  requireConfig(Array.isArray(config.partyGroups) &&
     config.partyGroups.every(group => {
+      if (!isObject(group)) return false;
+      const type = group.type === "blinder" || group.type === "ambient"
+        ? group.type
+        : group.id === "blinder" ? "blinder" : "ambient";
       const minimum = group.minBrightness ?? config.partyMinBrightness;
       const maximum = group.maxBrightness ?? 100;
-      return typeof group.name === "string" && typeof group.type === "string" &&
+      return typeof group.id === "string" && group.id.length > 0 &&
+        typeof group.name === "string" && group.name.trim().length > 0 &&
+        (type === "blinder" || type === "ambient") &&
         Array.isArray(group.lampIds) && group.lampIds.every(index => integerIn(index, 0, 29)) &&
         schemeIsValid(group.scheme) && numberIn(group.sensitivity, 20, 90) &&
         (group.maxBpm == null || numberIn(group.maxBpm, 30, 540)) &&
         integerIn(minimum, 1, 100) && integerIn(maximum, 1, 100) && minimum <= maximum &&
         typeof group.running === "boolean";
-    }), "Ongeldige Party Mode-groepen.");
+    }) && new Set(config.partyGroups.map(group => group.id)).size === config.partyGroups.length,
+    "Ongeldige Party Mode-groepen.");
 
   requireConfig(Array.isArray(config.presets) && config.presets.every(preset =>
     isObject(preset) && typeof preset.id === "string" && preset.id.length > 0 &&
@@ -851,6 +940,8 @@ importConfigFile.addEventListener("change", async () => {
       return;
     }
 
+    if (config.frameRate === undefined) config.frameRate = 40;
+    delete config.frameInterval;
     config.partyGroups.forEach(group => { group.running = false; });
     config.pars.forEach(par => { delete par._partyFlashUntil; });
     localStorage.setItem(STORAGE_KEY, JSON.stringify(config));

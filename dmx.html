@@ -783,6 +783,12 @@
       margin-bottom: 9px;
     }
 
+    .party-panel-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
     .party-panel-title {
       font-size: 12px;
       font-weight: 800;
@@ -825,7 +831,7 @@
 
     .party-groups {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
       gap: 8px;
     }
 
@@ -848,6 +854,29 @@
       justify-content: space-between;
       gap: 6px;
       margin-bottom: 8px;
+    }
+
+    .party-group-identity {
+      display: grid;
+      flex: 1;
+      min-width: 0;
+      gap: 5px;
+    }
+
+    .party-group-name-input,
+    .party-group-type-select {
+      width: 100%;
+      min-width: 0;
+      padding: 5px 6px;
+      color: var(--text);
+      background: #18141e;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 9px;
+    }
+
+    .party-group-type-select {
+      color: var(--muted);
     }
 
     .party-group-name {
@@ -922,6 +951,32 @@
     .party-scheme-preview .scheme-swatch {
       width: 18px;
       height: 18px;
+    }
+
+    .color-scheme-colors {
+      display: grid;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+
+    .color-scheme-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .color-scheme-row input[type="color"] {
+      width: 44px;
+      height: 34px;
+      padding: 2px;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      background: #18141e;
+    }
+
+    .color-scheme-row button {
+      padding: 6px 8px;
+      font-size: 10px;
     }
 
     .preset-card {
@@ -1019,6 +1074,13 @@
     @media (max-width: 760px) {
       .party-groups {
         grid-template-columns: 1fr;
+      }
+      .party-panel-head,
+      .party-panel-actions {
+        align-items: flex-start;
+      }
+      .party-panel-actions {
+        flex-direction: column;
       }
     }
 
@@ -1273,15 +1335,18 @@
     <section class="party-panel" id="partyPanel">
       <div class="party-panel-head">
         <div class="party-panel-title">Party Mode</div>
-        <div class="mic-status" id="micStatus">
-          <span class="mic-status-dot"></span>
-          <span id="micStatusText">Microfoon niet actief</span>
-          <span class="beat-dot" id="beatDot" aria-hidden="true"></span>
-          <span>Beat</span>
+        <div class="party-panel-actions">
+          <div class="mic-status" id="micStatus">
+            <span class="mic-status-dot"></span>
+            <span id="micStatusText">Microfoon niet actief</span>
+            <span class="beat-dot" id="beatDot" aria-hidden="true"></span>
+            <span>Beat</span>
+          </div>
+          <button class="btn" type="button" id="newPartyGroupBtn">+ Groep</button>
         </div>
       </div>
       <div class="master-subtitle">
-        Bij gedeelde lampen heeft Blinder voorrang; daarna Ambient rechts.
+        Kies per groep Blinder of Ambient. Bij gedeelde lampen hebben Blinder-groepen voorrang.
       </div>
       <div class="master-subtitle">
         Let op: flitslicht kan aanvallen uitlokken bij lichtgevoelige epilepsie.
@@ -1388,17 +1453,20 @@
 
       <div class="field">
 
-        <label for="frameInterval">
-          DMX frame-interval (ms)
+        <label for="frameRate">
+          DMX verzendsnelheid (Hz)
         </label>
 
         <input
-          id="frameInterval"
+          id="frameRate"
           type="number"
-          min="25"
-          max="5000"
-          step="25"
+          min="1"
+          max="40"
+          step="1"
+          required
         >
+        <div class="master-subtitle">Streefwaarde: houd dit tabblad zichtbaar. Browser, USB-interface en besturingssysteem bepalen de werkelijke timing.</div>
+        <div class="master-subtitle" id="dmxRateStatus" role="status">Niet verbonden.</div>
 
       </div>
 
@@ -1467,6 +1535,36 @@
 
 </div>
 
+<div class="modal-backdrop" id="colorSchemeModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="colorSchemeTitle">
+    <div class="modal-header">
+      <div>
+        <h2 class="modal-title" id="colorSchemeTitle">Kleurenschema maken</h2>
+        <div class="modal-subtitle">Voeg zoveel kleuren toe als je wilt; minstens één kleur is nodig.</div>
+      </div>
+      <button class="modal-close" type="button" id="closeColorSchemeBtn" aria-label="Sluiten">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label for="colorSchemeName">Naam</label>
+        <input id="colorSchemeName" type="text" maxlength="40" required>
+      </div>
+      <div class="field">
+        <label>Kleuren</label>
+        <div id="colorSchemeColors" class="color-scheme-colors"></div>
+        <button class="btn" type="button" id="addColorBtn">+ Kleur toevoegen</button>
+      </div>
+      <div id="colorSchemeError" role="alert"></div>
+    </div>
+    <div class="modal-footer">
+      <div class="modal-footer-right">
+        <button class="btn" type="button" id="cancelColorSchemeBtn">Annuleren</button>
+        <button class="btn btn-primary" type="button" id="saveColorSchemeBtn">Opslaan</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="modal-backdrop" id="presetModal">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="presetTitle">
     <div class="modal-header">
@@ -1498,12 +1596,12 @@
 </div>
 
 
-<script src="dmx.js"></script>
+<script src="dmx/dmx.js"></script>
 
-<script src="dmx-state.js"></script>
-<script src="dmx-party.js"></script>
-<script src="dmx-presets.js"></script>
-<script src="dmx-ui.js"></script>
+<script src="dmx/dmx-state.js"></script>
+<script src="dmx/dmx-party.js"></script>
+<script src="dmx/dmx-presets.js"></script>
+<script src="dmx/dmx-ui.js"></script>
 
 </body>
 </html>
