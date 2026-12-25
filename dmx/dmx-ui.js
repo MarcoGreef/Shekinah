@@ -140,6 +140,63 @@ function createSchemeShortcut(shortcut, scheme) {
   return tile;
 }
 
+function removeFixture(kind, index) {
+  const key = kind === "par" ? "pars" : "dimmers";
+  const countKey = kind === "par" ? "parCount" : "dimmerCount";
+  const fixtures = state[key];
+  const fixture = fixtures[index];
+  if (!fixture) return;
+  const name = getFixtureName(fixture, kind, index);
+  if (!confirm(`${name} verwijderen? Deze wordt ook uit presets${kind === "par" ? " en partygroepen" : ""} verwijderd.`)) return;
+
+  const previousGroups = state.partyGroups.map(group => group.lampIds);
+  const previousPresets = state.presets.map(preset => preset[key]);
+  const reindex = oldIndex => oldIndex > index ? oldIndex - 1 : oldIndex;
+  state[key] = fixtures.filter((_, fixtureIndex) => fixtureIndex !== index);
+  state[countKey] = state[key].length;
+  if (kind === "par") {
+    state.partyGroups.forEach(group => {
+      group.lampIds = group.lampIds.filter(id => id !== index).map(reindex);
+    });
+  }
+  state.presets.forEach(preset => {
+    preset[key] = preset[key].filter(item => item.index !== index)
+      .map(item => ({ ...item, index: reindex(item.index) }));
+  });
+  if (!saveState()) {
+    state[key] = fixtures;
+    state[countKey] = fixtures.length;
+    state.partyGroups.forEach((group, groupIndex) => { group.lampIds = previousGroups[groupIndex]; });
+    state.presets.forEach((preset, presetIndex) => { preset[key] = previousPresets[presetIndex]; });
+    alert(`${name} kon niet worden verwijderd.`);
+    return;
+  }
+  cancelFixtureTransitions(fixture);
+  if (kind === "par") removePartyFixture(index);
+  render();
+  renderPartyGroups();
+}
+
+function createFixtureHeader(fixture, kind, index, channel) {
+  const head = document.createElement("div");
+  head.className = "fixture-head";
+  const controls = document.createElement("div");
+  controls.className = "fixture-head-controls";
+  const address = document.createElement("span");
+  address.className = "fixture-address";
+  address.textContent = `DMX ${channel}`;
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "fixture-remove";
+  remove.textContent = "−";
+  remove.title = "Van lichtplan verwijderen";
+  remove.setAttribute("aria-label", `${getFixtureName(fixture, kind, index)} verwijderen`);
+  remove.addEventListener("click", () => removeFixture(kind, index));
+  controls.append(address, remove);
+  head.append(createFixtureName(fixture, kind, index), controls);
+  return head;
+}
+
 function createFixtureName(fixtureState, kind, index) {
   const name = document.createElement("div");
   name.className = "fixture-name";
@@ -223,28 +280,8 @@ function createPar(
     `${par.y}px`;
 
 
-  const head =
-    document.createElement("div");
-
-  head.className =
-    "fixture-head";
-
-
-  const name = createFixtureName(par, "par", index);
-
-
-  const address =
-    document.createElement("div");
-
-  address.className =
-    "fixture-address";
-
-  address.textContent =
-    `DMX ${par.address}`;
-
-
-  head.appendChild(name);
-  head.appendChild(address);
+  const head = createFixtureHeader(par, "par", index, par.address);
+  const address = head.querySelector(".fixture-address");
 
 
   /*
@@ -696,16 +733,7 @@ function createDimmer(
   );
 
 
-  const head =
-    document.createElement("div");
-
-  head.className =
-    "fixture-head";
-
-  const address = document.createElement("div");
-  address.className = "fixture-address";
-  address.textContent = `DMX ${channel}`;
-  head.append(createFixtureName(dimmer, "dimmer", index), address);
+  const head = createFixtureHeader(dimmer, "dimmer", index, channel);
 
 
   const icon =

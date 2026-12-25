@@ -866,6 +866,21 @@ function saveState() {
 
 /* ENSURE FIXTURES */
 
+function findAvailableFixtureAddress(preferred, channels) {
+  const occupied = [
+    ...state.pars.slice(0, state.parCount).filter(Boolean).map(par => [Number(par.address), 4]),
+    ...state.dimmers.slice(0, state.dimmerCount).filter(Boolean).map(dimmer => [Number(dimmer.address), 1])
+  ];
+  const available = address => address >= 1 && address + channels - 1 <= 512 &&
+    occupied.every(([start, length]) => !Number.isFinite(start) ||
+      address + channels <= start || address >= start + length);
+  if (available(preferred)) return preferred;
+  for (let address = 1; address + channels - 1 <= 512; address++) {
+    if (available(address)) return address;
+  }
+  throw new Error("Geen vrij DMX-adres voor de nieuwe lamp beschikbaar.");
+}
+
 function ensureFixtures() {
 
   const colors =
@@ -887,7 +902,7 @@ function ensureFixtures() {
         */
 
         address:
-          i * 4 + 1,
+          findAvailableFixtureAddress(i * 4 + 1, 4),
 
         color:
           colors[0],
@@ -944,7 +959,7 @@ function ensureFixtures() {
       state.dimmers[i] = {
 
         address:
-          state.parCount * 4 + i + 1,
+          findAvailableFixtureAddress(state.parCount * 4 + i + 1, 1),
 
         dimmer:
           100,

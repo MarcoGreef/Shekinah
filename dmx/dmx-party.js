@@ -212,6 +212,27 @@ function transitionKey(group, index) {
   return `${group.id}:${index}`;
 }
 
+function removePartyFixture(index) {
+  const originals = [...partyOriginals];
+  partyOriginals.clear();
+  originals.forEach(([oldIndex, original]) => {
+    if (oldIndex !== index) partyOriginals.set(oldIndex > index ? oldIndex - 1 : oldIndex, original);
+  });
+  const transitions = [...ambientTransitions];
+  ambientTransitions.clear();
+  transitions.forEach(([key, transition]) => {
+    const match = /^([\s\S]*):(\d+)$/.exec(key);
+    if (!match) {
+      ambientTransitions.set(key, transition);
+      return;
+    }
+    const oldIndex = Number(match[2]);
+    if (oldIndex !== index) {
+      ambientTransitions.set(`${match[1]}:${oldIndex > index ? oldIndex - 1 : oldIndex}`, transition);
+    }
+  });
+}
+
 function clearPartyEffects(index) {
   const par = state.pars[index];
   if (par) {
