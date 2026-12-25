@@ -93,8 +93,7 @@ function applyPreset(preset) {
     } else if (getPartyOwner(saved.index)) {
       partySkipped++;
     } else {
-      par.color = saved.color;
-      par.dimmer = saved.dimmer;
+      transitionFixture(par, { color: saved.color, dimmer: saved.dimmer });
       applied++;
     }
   });
@@ -104,7 +103,7 @@ function applyPreset(preset) {
     if (!dimmer) {
       missing++;
     } else {
-      dimmer.dimmer = saved.dimmer;
+      transitionFixture(dimmer, { dimmer: saved.dimmer });
       applied++;
     }
   });
@@ -124,7 +123,10 @@ function applyPreset(preset) {
 }
 
 function findPresetPosition(preset) {
-  const tile = createPresetTile(preset);
+  return findFreeFixturePosition(createPresetTile(preset));
+}
+
+function findFreeFixturePosition(tile) {
   tile.style.visibility = "hidden";
   stage.appendChild(tile);
   const width = tile.offsetWidth;
@@ -168,7 +170,7 @@ function openPresetModal() {
       checkbox.checked = true;
       checkbox.dataset.kind = kind;
       checkbox.dataset.index = String(index);
-      label.append(checkbox, document.createTextNode(`${kind === "par" ? "PAR" : "Dimmer"} ${index + 1}`));
+      label.append(checkbox, document.createTextNode(getFixtureName(fixture, kind, index)));
       presetLamps.appendChild(label);
     });
   });

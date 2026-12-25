@@ -65,12 +65,19 @@ const COLOR_SCHEMES = {
 
 const PARTY_EFFECTS = {
   randomFlash: "Random Flash",
+  groupFlash: "Groepsflits (zelfde kleur)",
   alternatingFlash: "Alternating Flash",
   pingpongWave: "Pingpong Wave",
   knightRider: "Knight Rider",
   horizontalChaser: "Chaser horizontaal",
   verticalChaser: "Chaser verticaal"
 };
+
+function getFixtureName(fixture, kind, index) {
+  return typeof fixture?.name === "string" && fixture.name.trim()
+    ? fixture.name.trim()
+    : `${kind === "par" ? "PAR" : "Dimmer"} ${index + 1}`;
+}
 
 function defaultPartyGroups() {
   return [
@@ -188,6 +195,8 @@ let state = {
 
   partyDetectionThreshold: 1,
 
+  manualTransitionMs: 500,
+
   pars: [],
 
   dimmers: [],
@@ -257,6 +266,9 @@ const dimmerCountInput =
 const frameRateInput =
   document.getElementById("frameRate");
 
+const manualTransitionInput =
+  document.getElementById("manualTransitionMs");
+
 const partyMinBrightnessInput =
   document.getElementById("partyMinBrightness");
 
@@ -315,6 +327,11 @@ function loadState() {
         ...JSON.parse(saved)
       };
 
+      if (!Number.isInteger(state.manualTransitionMs) || state.manualTransitionMs < 0 || state.manualTransitionMs > 30000) {
+        console.error("Ongeldige overgangstijd in opgeslagen configuratie.");
+        state.manualTransitionMs = 500;
+      }
+
       if (!Array.isArray(state.presets)) {
         console.error("Ongeldige presets in opgeslagen configuratie.");
         state.presets = [];
@@ -337,6 +354,12 @@ function loadState() {
               (!Array.isArray(group.effects) ||
                group.effects.some(effect => !Object.hasOwn(PARTY_EFFECTS, effect)))) {
             console.error("Ongeldige partyeffecten in opgeslagen groep:", group.id);
+          }
+          if (group.stageShortcut !== undefined && (!group.stageShortcut || Array.isArray(group.stageShortcut) ||
+              !Number.isFinite(group.stageShortcut.x) || group.stageShortcut.x < 0 || group.stageShortcut.x > 10000000 ||
+              !Number.isFinite(group.stageShortcut.y) || group.stageShortcut.y < 0 || group.stageShortcut.y > 10000000)) {
+            console.error("Ongeldige snelkoppelingspositie in opgeslagen groep:", group.id);
+            delete group.stageShortcut;
           }
           return {
             ...group,
@@ -470,7 +493,7 @@ function getAllColorSchemes() {
 }
 
 
-function switchColorScheme(newScheme, shouldRender = true) {
+function switchColorScheme(newScheme, shouldRender = true, animate = shouldRender) {
 
   if (!COLOR_SCHEMES[newScheme] && !state.customColorSchemes?.[newScheme]) {
     newScheme = "deepWorship";
@@ -481,7 +504,7 @@ function switchColorScheme(newScheme, shouldRender = true) {
 
   const selectedColors = getSchemeColors(newScheme);
 
-  state.pars.forEach(par => {
+  state.pars.forEach((par, index) => {
 
     const oldColor =
       String(par.color).toLowerCase();
@@ -495,7 +518,8 @@ function switchColorScheme(newScheme, shouldRender = true) {
       colorIndex = 0;
     }
 
-    par.color = selectedColors[colorIndex];
+    if (animate && !getPartyOwner(index)) transitionFixture(par, { color: selectedColors[colorIndex] });
+    else par.color = selectedColors[colorIndex];
 
   });
 
@@ -514,7 +538,7 @@ function switchColorScheme(newScheme, shouldRender = true) {
   }
 
   if (shouldRender) {
-    saveState();
+    if (!saveState()) alert("Het kleurenschema is gewijzigd, maar kon niet worden opgeslagen.");
     render();
     renderPartyGroups();
   }
@@ -998,6 +1022,8 @@ function validateImportedConfig(config) {
       Object.hasOwn(customSchemes, value));
   const positionIsValid = value => numberIn(value.x, 0, 10000000) && numberIn(value.y, 0, 10000000);
   const brightnessIsValid = value => numberIn(value, 0, 100);
+  const fixtureNameIsValid = fixture => fixture.name === undefined ||
+    (typeof fixture.name === "string" && fixture.name.trim().length > 0 && fixture.name.length <= 40);
 
   requireConfig(integerIn(config.parCount, 0, 30) && integerIn(config.dimmerCount, 0, 32),
     "Ongeldige aantallen lampen.");
@@ -1010,14 +1036,15 @@ function validateImportedConfig(config) {
     (config.partyTempoSource === undefined || ["detect", "manual"].includes(config.partyTempoSource)) &&
     (config.partyManualBpm === undefined || integerIn(config.partyManualBpm, 30, 540)) &&
     (config.partyDetectionSensitivity === undefined || integerIn(config.partyDetectionSensitivity, 20, 90)) &&
-    (config.partyDetectionThreshold === undefined || numberIn(config.partyDetectionThreshold, 0.5, 3)),
+    (config.partyDetectionThreshold === undefined || numberIn(config.partyDetectionThreshold, 0.5, 3)) &&
+    (config.manualTransitionMs === undefined || integerIn(config.manualTransitionMs, 0, 30000)),
     "Ongeldige algemene instellingen.");
   requireConfig(Array.isArray(config.pars) && config.pars.length === config.parCount &&
-    config.pars.every(par => isObject(par) && numberIn(par.address, 1, 509) &&
+    config.pars.every(par => isObject(par) && fixtureNameIsValid(par) && numberIn(par.address, 1, 509) &&
       colorIsValid(par.color) && brightnessIsValid(par.dimmer) && positionIsValid(par)),
     "Ongeldige PAR-instellingen.");
   requireConfig(Array.isArray(config.dimmers) && config.dimmers.length === config.dimmerCount &&
-    config.dimmers.every(dimmer => isObject(dimmer) && numberIn(dimmer.address, 1, 512) &&
+    config.dimmers.every(dimmer => isObject(dimmer) && fixtureNameIsValid(dimmer) && numberIn(dimmer.address, 1, 512) &&
       brightnessIsValid(dimmer.dimmer) && positionIsValid(dimmer)),
     "Ongeldige dimmerinstellingen.");
 
@@ -1038,6 +1065,7 @@ function validateImportedConfig(config) {
           group.effects.every(effect => typeof effect === "string" && Object.hasOwn(PARTY_EFFECTS, effect)) &&
           new Set(group.effects).size === group.effects.length)) &&
         (group.maxBpm == null || numberIn(group.maxBpm, 30, 540)) &&
+        (group.stageShortcut === undefined || (isObject(group.stageShortcut) && positionIsValid(group.stageShortcut))) &&
         integerIn(minimum, 1, 100) && integerIn(maximum, 1, 100) && minimum <= maximum &&
         typeof group.running === "boolean";
     }) && new Set(config.partyGroups.map(group => group.id)).size === config.partyGroups.length,

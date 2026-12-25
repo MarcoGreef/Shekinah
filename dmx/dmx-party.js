@@ -31,6 +31,9 @@ function setPartyTempoBusy(busy) {
   partyGroupsElement.querySelectorAll(".party-start-button").forEach(button => {
     button.disabled = busy;
   });
+  stage.querySelectorAll(".party-shortcut-start").forEach(button => {
+    button.disabled = busy;
+  });
   updateAudioDebugButtons();
 }
 
@@ -381,7 +384,9 @@ function applyPartyMovement(group, now, beatInterval, movement) {
   const levels = new Map();
   const activate = (index, level = 1) => levels.set(index, level);
 
-  if (effect === "randomFlash") {
+  if (effect === "groupFlash") {
+    lampIds.forEach(index => activate(index, group.type === "ambient" && step % 2 ? 0 : 1));
+  } else if (effect === "randomFlash") {
     lampIds.forEach(index => { if (Math.random() < 0.5) activate(index); });
     if (!levels.size) activate(lampIds[Math.floor(Math.random() * lampIds.length)]);
   } else if (effect === "alternatingFlash") {
@@ -406,13 +411,20 @@ function applyPartyMovement(group, now, beatInterval, movement) {
   const colors = getPartyScheme(group);
   const minimum = getGroupMinBrightness(group);
   const maximum = getGroupMaxBrightness(group);
+  let sharedColor;
+  if (effect === "groupFlash" && group.type === "ambient") {
+    advanceAmbientTransition(group, ordered[0], now);
+    sharedColor = state.pars[ordered[0]].color;
+  }
   ordered.forEach((index, position) => {
     const par = state.pars[index];
     const level = levels.get(index) || 0;
-    const color = colors[(step + position) % colors.length];
+    const colorStep = effect === "groupFlash" && group.type === "ambient" ? Math.floor(step / 2) : step;
+    const color = colors[(colorStep + (effect === "groupFlash" ? 0 : position)) % colors.length];
     const dimmer = Math.round(minimum + (maximum - minimum) * level);
     if (group.type === "ambient") {
       advanceAmbientTransition(group, index, now);
+      if (sharedColor !== undefined) par.color = sharedColor;
       ambientTransitions.set(transitionKey(group, index), {
         start: now,
         duration: Math.max(800, Math.min(1600, beatInterval * 0.8)),
@@ -637,6 +649,7 @@ function renderLampVisuals() {
 
   state.pars.forEach((par, index) => {
 
+    const visualPar = getTransitionFixture(par);
     const lamp =
       stage.querySelector(
         `[data-par-index="${index}"] .lamp`
@@ -645,17 +658,17 @@ function renderLampVisuals() {
     if (lamp) {
       lamp.style.setProperty(
         "--lamp-color",
-        par.color
+        visualPar.color
       );
       updateLampVisual(
         lamp,
-        par
+        visualPar
       );
       const fixture = lamp.closest(".fixture");
       const slider = fixture.querySelector('.fixture-dimmer input[type="range"]');
       const value = fixture.querySelector(".fixture-dimmer-value");
-      slider.value = par.dimmer;
-      value.textContent = `${par.dimmer}%`;
+      slider.value = visualPar.dimmer;
+      value.textContent = `${visualPar.dimmer}%`;
     }
 
   });
@@ -676,6 +689,7 @@ function rememberPartyLamp(index) {
     return;
   }
 
+  cancelFixtureTransitions(par);
   partyOriginals.set(
     index,
     {
@@ -1000,6 +1014,62 @@ function initializeAudioDebug() {
 }
 
 
+function createPartyShortcut(group) {
+  const tile = document.createElement("div");
+  tile.className = "fixture party-shortcut";
+  tile.dataset.groupId = group.id;
+  tile.style.left = `${group.stageShortcut.x}px`;
+  tile.style.top = `${group.stageShortcut.y}px`;
+  const head = document.createElement("div");
+  head.className = "party-shortcut-head";
+  const name = document.createElement("span");
+  name.className = "party-shortcut-name";
+  name.textContent = group.name;
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "party-shortcut-remove";
+  remove.textContent = "×";
+  remove.title = "Van lichtplan verwijderen";
+  remove.setAttribute("aria-label", `${group.name} van lichtplan verwijderen`);
+  remove.addEventListener("click", () => {
+    const previous = group.stageShortcut;
+    delete group.stageShortcut;
+    if (!saveState()) {
+      group.stageShortcut = previous;
+      alert("De snelkoppeling kon niet worden verwijderd.");
+      return;
+    }
+    render();
+    renderPartyGroups();
+  });
+  head.append(name, remove);
+  const start = document.createElement("button");
+  start.type = "button";
+  start.className = `btn ${group.running ? "btn-danger" : "btn-primary"} party-shortcut-start`;
+  start.textContent = group.running ? "Stop" : "Start";
+  start.disabled = partyTempoBusy;
+  start.setAttribute("aria-label", `${group.name} ${group.running ? "stoppen" : "starten"}`);
+  start.addEventListener("click", () => togglePartyGroup(group.id));
+  tile.append(head, start);
+  makeDraggable(tile, group.stageShortcut);
+  return tile;
+}
+
+function updatePartyShortcuts() {
+  stage.querySelectorAll(".party-shortcut").forEach(tile => {
+    const group = state.partyGroups.find(item => item.id === tile.dataset.groupId);
+    if (!group || !group.stageShortcut) return;
+    const start = tile.querySelector(".party-shortcut-start");
+    tile.querySelector(".party-shortcut-name").textContent = group.name;
+    tile.querySelector(".party-shortcut-remove").setAttribute("aria-label", `${group.name} van lichtplan verwijderen`);
+    start.textContent = group.running ? "Stop" : "Start";
+    start.setAttribute("aria-label", `${group.name} ${group.running ? "stoppen" : "starten"}`);
+    start.classList.toggle("btn-danger", Boolean(group.running));
+    start.classList.toggle("btn-primary", !group.running);
+    start.disabled = partyTempoBusy;
+  });
+}
+
 function renderPartyGroups() {
 
   if (!partyGroupsElement) {
@@ -1008,6 +1078,7 @@ function renderPartyGroups() {
 
   partyGroupsElement.innerHTML =
     "";
+  updatePartyShortcuts();
   const settingsContent = document.getElementById("partyGroupSettingsContent");
   settingsContent.replaceChildren();
 
@@ -1064,6 +1135,8 @@ function renderPartyGroups() {
       settingsButton.setAttribute("aria-label", `Instellingen voor ${name}`);
       speedSlider.setAttribute("aria-label", `Maximale snelheid voor ${name}`);
       deleteButton.setAttribute("aria-label", `Groep ${name} verwijderen`);
+      addShortcut.setAttribute("aria-label", `${name} aan lichtplan toevoegen`);
+      updatePartyShortcuts();
       document.getElementById("partyGroupSettingsTitle").textContent = `Instellingen: ${name}`;
       saveState();
     });
@@ -1126,6 +1199,26 @@ function renderPartyGroups() {
       startButton
     );
 
+    const addShortcut = document.createElement("button");
+    addShortcut.type = "button";
+    addShortcut.className = "btn party-add-shortcut";
+    addShortcut.textContent = "+";
+    addShortcut.disabled = Boolean(group.stageShortcut);
+    addShortcut.title = group.stageShortcut ? "Staat al op het lichtplan" : "Toevoegen aan lichtplan";
+    addShortcut.setAttribute("aria-label", `${group.name} aan lichtplan toevoegen`);
+    addShortcut.addEventListener("click", () => {
+      group.stageShortcut = { x: 0, y: 0 };
+      group.stageShortcut = findFreeFixturePosition(createPartyShortcut(group));
+      if (!saveState()) {
+        delete group.stageShortcut;
+        alert("De snelkoppeling kon niet worden opgeslagen.");
+        return;
+      }
+      render();
+      renderPartyGroups();
+    });
+    head.appendChild(addShortcut);
+
     const settingsButton = document.createElement("button");
     settingsButton.type = "button";
     settingsButton.className = "btn party-settings-button";
@@ -1148,6 +1241,7 @@ function renderPartyGroups() {
       if (!saveState()) {
         alert("De groep is verwijderd, maar de configuratie kon niet worden opgeslagen.");
       }
+      render();
       renderPartyGroups();
     });
 
@@ -1352,7 +1446,7 @@ function renderPartyGroups() {
       );
 
       label.append(
-        `PAR ${lampIndex + 1}`
+        getFixtureName(state.pars[lampIndex], "par", lampIndex)
       );
 
       lampList.appendChild(

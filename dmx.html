@@ -466,6 +466,13 @@
     .fixture-name {
       font-size: 10px;
       font-weight: 800;
+      overflow-wrap: anywhere;
+    }
+
+    .fixture-name-input {
+      width: 100%;
+      min-width: 0;
+      font: inherit;
     }
 
     .fixture-address {
@@ -985,6 +992,45 @@
       align-items: center;
       justify-content: space-between;
       gap: 6px;
+    }
+
+    .party-add-shortcut {
+      padding: 5px 8px;
+      font-size: 15px;
+    }
+
+    .fixture.party-shortcut {
+      width: 120px;
+      padding: 7px;
+      touch-action: none;
+    }
+
+    .party-shortcut-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      margin-bottom: 5px;
+    }
+
+    .party-shortcut-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 10px;
+      font-weight: 800;
+    }
+
+    .party-shortcut-remove {
+      border: 0;
+      background: transparent;
+      color: #ff9ab0;
+      cursor: pointer;
+      font-size: 16px;
+    }
+
+    .party-shortcut-start {
+      width: 100%;
     }
 
     .party-group-identity {
@@ -1521,7 +1567,7 @@
     <div class="stage-header">
       <div>
         <div class="stage-title">Lichtplan</div>
-        <div class="stage-hint">Sleep lampen en presets om ze te verplaatsen. Scrol horizontaal voor de rest van het lichtplan.</div>
+        <div class="stage-hint">Sleep lampen, presets en partyknoppen om ze te verplaatsen. Scrol horizontaal voor de rest van het lichtplan.</div>
       </div>
       <button class="btn" type="button" id="newPresetBtn">Preset opslaan</button>
     </div>
@@ -1645,6 +1691,12 @@
         <div class="master-subtitle">Streefwaarde: houd dit tabblad zichtbaar. Browser, USB-interface en besturingssysteem bepalen de werkelijke timing.</div>
         <div class="master-subtitle" id="dmxRateStatus" role="status">Niet verbonden.</div>
 
+      </div>
+
+      <div class="field">
+        <label for="manualTransitionMs">Overgangstijd handmatige wijzigingen (ms)</label>
+        <input id="manualTransitionMs" type="number" min="0" max="30000" step="50" required>
+        <div class="master-subtitle">Voor kleuren en presets. Zet op 0 voor directe wisselingen; helderheidsschuiven blijven direct.</div>
       </div>
 
       <div class="field">
@@ -1828,6 +1880,7 @@
 <script src="dmx/dmx.js"></script>
 
 <script src="dmx/dmx-state.js"></script>
+<script src="dmx/dmx-transitions.js"></script>
 <script src="dmx/dmx-audio.js"></script>
 <script src="dmx/dmx-party.js"></script>
 <script src="dmx/dmx-presets.js"></script>

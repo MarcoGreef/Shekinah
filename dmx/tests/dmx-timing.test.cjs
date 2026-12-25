@@ -95,7 +95,7 @@ function createHarness({ writeDelay = 0, rejectBreak = false } = {}) {
   }
 
   return {
-    controller: window.dmx, frames, signals, elements, advance, state,
+    controller: window.dmx, frames, signals, elements, advance, state, window,
     get activeWrites() { return activeWrites; },
     get maxActiveWrites() { return maxActiveWrites; },
     get closed() { return closed; }
@@ -121,6 +121,13 @@ async function run() {
   normal.state.pars[0].dimmer = 80;
   await normal.advance(26);
   assert.strictEqual(normal.frames[normal.frames.length - 1].bytes[1], 204);
+  normal.window.getDMXOutputState = () => ({
+    ...normal.state,
+    pars: [{ ...normal.state.pars[0], dimmer: 25 }]
+  });
+  await normal.advance(26);
+  assert.strictEqual(normal.frames[normal.frames.length - 1].bytes[1], 64);
+  delete normal.window.getDMXOutputState;
   const generation = normal.controller.generation;
   normal.controller.setFrameRate(40);
   assert.strictEqual(normal.controller.generation, generation);

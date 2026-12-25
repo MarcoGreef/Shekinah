@@ -31,13 +31,14 @@ const context = vm.createContext({
   Math: math,
   PARTY_EFFECTS: {
     randomFlash: "Random Flash",
+    groupFlash: "Groepsflits",
     alternatingFlash: "Alternating Flash",
     pingpongWave: "Pingpong Wave",
     knightRider: "Knight Rider",
     horizontalChaser: "Chaser horizontaal",
     verticalChaser: "Chaser verticaal"
   },
-  COLOR_SCHEMES: { djParty: ["#FFFFFF"] },
+  COLOR_SCHEMES: { djParty: ["#FF0000", "#00FF00", "#0000FF"] },
   LEGACY_SCHEMES: {},
   document: {
     addEventListener() {},
@@ -68,6 +69,11 @@ assert.deepEqual(movement("knightRider", 2), [80, 35, 20, 50]);
 assert.deepEqual(movement("alternatingFlash", 0), [80, 80, 20, 20]);
 assert.deepEqual(movement("alternatingFlash", 1), [20, 20, 80, 80]);
 assert.deepEqual(movement("randomFlash", 0), [80, 80, 80, 80]);
+assert.deepEqual(movement("groupFlash", 0), [80, 80, 80, 80]);
+assert.deepEqual(state.pars.map(par => par.color), Array(4).fill("#FF0000"));
+assert.deepEqual(movement("groupFlash", 1), [80, 80, 80, 80]);
+assert.deepEqual(state.pars.map(par => par.color), Array(4).fill("#00FF00"));
+assert(state.pars.every(par => par._partyFlashUntil === 50));
 math.random = () => 0.99;
 assert.deepEqual(movement("randomFlash", 0), [20, 20, 20, 80]);
 math.random = () => 0;
@@ -92,6 +98,21 @@ group.effects = [];
 run("nextPartyEffect(state.partyGroups[0])");
 
 group.type = "ambient";
+state.pars.forEach((par, index) => { par.color = index % 2 ? "#FF0000" : "#0000FF"; });
+movement("groupFlash", 0);
+run("state.pars.forEach((par, index) => advanceAmbientTransition(state.partyGroups[0], index, 400))");
+assert.equal(new Set(state.pars.map(par => par.color)).size, 1);
+run("state.pars.forEach((par, index) => advanceAmbientTransition(state.partyGroups[0], index, 800))");
+assert.deepEqual(state.pars.map(par => par.color), Array(4).fill("#FF0000"));
+movement("groupFlash", 1);
+assert(state.pars.every((par, index) =>
+  run(`ambientTransitions.get(transitionKey(state.partyGroups[0], ${index})).toDimmer`) === 20));
+assert(state.pars.every((par, index) =>
+  run(`ambientTransitions.get(transitionKey(state.partyGroups[0], ${index})).toColor`) === "#FF0000"));
+movement("groupFlash", 2);
+assert(state.pars.every((par, index) =>
+  run(`ambientTransitions.get(transitionKey(state.partyGroups[0], ${index})).toColor`) === "#00FF00"));
+run("ambientTransitions.clear()");
 group.effects = ["horizontalChaser"];
 state.pars.forEach(par => { par.dimmer = 20; });
 assert.equal(run("getPartyBeatInterval(state.partyGroups[0])"), 1000);

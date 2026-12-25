@@ -531,7 +531,9 @@ class DMXController {
     }
 
 
-    return window.getDMXState();
+    return typeof window.getDMXOutputState === "function"
+      ? window.getDMXOutputState()
+      : window.getDMXState();
 
   }
 

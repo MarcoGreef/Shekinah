@@ -45,6 +45,10 @@ function render() {
     }
   );
 
+  state.partyGroups.forEach(group => {
+    if (group.stageShortcut) stage.appendChild(createPartyShortcut(group));
+  });
+
   state.presets.forEach(preset => {
     stage.appendChild(createPresetTile(preset));
   });
@@ -55,6 +59,65 @@ function render() {
 
 }
 
+function createFixtureName(fixtureState, kind, index) {
+  const name = document.createElement("div");
+  name.className = "fixture-name";
+  name.textContent = getFixtureName(fixtureState, kind, index);
+  name.title = "Dubbelklik of druk op Enter om de naam te wijzigen";
+  name.tabIndex = 0;
+  name.setAttribute("role", "button");
+  name.setAttribute("aria-label", `${name.textContent}: naam wijzigen`);
+
+  function editName() {
+    if (name.querySelector("input")) return;
+    const input = document.createElement("input");
+    input.className = "fixture-name-input";
+    input.type = "text";
+    input.maxLength = 40;
+    input.value = getFixtureName(fixtureState, kind, index);
+    input.setAttribute("aria-label", "Naam van de lamp");
+    name.replaceChildren(input);
+    let finished = false;
+    function finish(save) {
+      if (finished) return;
+      finished = true;
+      const value = input.value.trim();
+      if (save && !value) {
+        alert("Vul een naam voor de lamp in.");
+      } else if (save && value !== getFixtureName(fixtureState, kind, index)) {
+        const previous = fixtureState.name;
+        fixtureState.name = value;
+        if (!saveState()) {
+          if (previous === undefined) delete fixtureState.name;
+          else fixtureState.name = previous;
+          alert("De lampnaam kon niet worden opgeslagen.");
+        }
+      }
+      render();
+      renderPartyGroups();
+    }
+    input.addEventListener("pointerdown", event => event.stopPropagation());
+    input.addEventListener("dblclick", event => event.stopPropagation());
+    input.addEventListener("keydown", event => {
+      event.stopPropagation();
+      if (event.key === "Enter") finish(true);
+      if (event.key === "Escape") finish(false);
+    });
+    input.addEventListener("blur", () => finish(true));
+    input.focus();
+    input.select();
+  }
+  name.addEventListener("pointerdown", event => event.stopPropagation());
+  name.addEventListener("dblclick", editName);
+  name.addEventListener("keydown", event => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      editName();
+    }
+  });
+  return name;
+}
+
 /* CREATE PAR */
 
 function createPar(
@@ -62,6 +125,7 @@ function createPar(
   par
 ) {
 
+  const visualPar = getTransitionFixture(par);
   const fixture =
     document.createElement("div");
 
@@ -85,14 +149,7 @@ function createPar(
     "fixture-head";
 
 
-  const name =
-    document.createElement("div");
-
-  name.className =
-    "fixture-name";
-
-  name.textContent =
-    `PAR ${index + 1}`;
+  const name = createFixtureName(par, "par", index);
 
 
   const address =
@@ -128,13 +185,13 @@ function createPar(
 
   lamp.style.setProperty(
     "--lamp-color",
-    par.color
+    visualPar.color
   );
 
 
   updateLampVisual(
     lamp,
-    par
+    visualPar
   );
 
 
@@ -169,7 +226,7 @@ function createPar(
       button.className =
         "color-btn";
       button.type = "button";
-      button.setAttribute("aria-label", `PAR ${index + 1}: kleur ${color}`);
+      button.setAttribute("aria-label", `${getFixtureName(par, "par", index)}: kleur ${color}`);
 
       button.style.background =
         color;
@@ -206,13 +263,14 @@ function createPar(
 
           event.stopPropagation();
 
-          par.color =
-            color;
-
-          lamp.style.setProperty(
-            "--lamp-color",
-            color
-          );
+          if (getPartyOwner(index)) {
+            cancelFixtureTransitions(par, ["color"]);
+            par.color = color;
+            lamp.style.setProperty("--lamp-color", color);
+          } else {
+            transitionFixture(par, { color });
+            lamp.style.setProperty("--lamp-color", getTransitionFixture(par).color);
+          }
 
           colorButtons
             .querySelectorAll(
@@ -229,7 +287,7 @@ function createPar(
             "active"
           );
 
-          saveState();
+          if (!saveState()) alert("De kleur is gewijzigd, maar kon niet worden opgeslagen.");
 
         }
       );
@@ -277,8 +335,8 @@ function createPar(
     "100";
 
   slider.value =
-    par.dimmer;
-  slider.setAttribute("aria-label", `Helderheid PAR ${index + 1}`);
+    visualPar.dimmer;
+  slider.setAttribute("aria-label", `Helderheid ${getFixtureName(par, "par", index)}`);
 
 
   const value =
@@ -288,7 +346,7 @@ function createPar(
     "fixture-dimmer-value";
 
   value.textContent =
-    `${par.dimmer}%`;
+    `${visualPar.dimmer}%`;
 
 
   slider.addEventListener(
@@ -306,6 +364,7 @@ function createPar(
 
       event.stopPropagation();
 
+      cancelFixtureTransitions(par, ["dimmer"]);
       const owner = getPartyOwner(index);
       par.dimmer = owner
         ? clampGroupBrightness(Number(slider.value), owner)
@@ -533,11 +592,14 @@ function createDimmer(
   dimmer
 ) {
 
+  const visualDimmer = getTransitionFixture(dimmer);
   const fixture =
     document.createElement("div");
 
   fixture.className =
     "fixture";
+
+  fixture.dataset.dimmerIndex = String(index);
 
   fixture.style.left =
     `${dimmer.x}px`;
@@ -559,15 +621,10 @@ function createDimmer(
   head.className =
     "fixture-head";
 
-  head.innerHTML = `
-    <div class="fixture-name">
-      Dimmer ${index + 1}
-    </div>
-
-    <div class="fixture-address">
-      DMX ${channel}
-    </div>
-  `;
+  const address = document.createElement("div");
+  address.className = "fixture-address";
+  address.textContent = `DMX ${channel}`;
+  head.append(createFixtureName(dimmer, "dimmer", index), address);
 
 
   const icon =
@@ -584,12 +641,12 @@ function createDimmer(
     "dimmer-label";
 
   label.textContent =
-    `${dimmer.dimmer}%`;
+    `${visualDimmer.dimmer}%`;
 
 
   updateDimmerVisual(
     icon,
-    dimmer
+    visualDimmer
   );
 
 
@@ -606,8 +663,8 @@ function createDimmer(
     "100";
 
   slider.value =
-    dimmer.dimmer;
-  slider.setAttribute("aria-label", `Helderheid dimmer ${index + 1}`);
+    visualDimmer.dimmer;
+  slider.setAttribute("aria-label", `Helderheid ${getFixtureName(dimmer, "dimmer", index)}`);
 
 
   slider.addEventListener(
@@ -712,6 +769,7 @@ function createDimmer(
 
       event.stopPropagation();
 
+      cancelFixtureTransitions(dimmer, ["dimmer"]);
       dimmer.dimmer =
         Number(slider.value);
 
@@ -762,6 +820,27 @@ function createDimmer(
 
   return fixture;
 
+}
+
+function renderTransitionVisuals(now) {
+  state.pars.forEach((par, index) => {
+    const fixture = stage.querySelector(`[data-par-index="${index}"]`);
+    if (!fixture) return;
+    const visual = getTransitionFixture(par, now);
+    const lamp = fixture.querySelector(".lamp");
+    lamp.style.setProperty("--lamp-color", visual.color);
+    updateLampVisual(lamp, visual);
+    fixture.querySelector('.fixture-dimmer input[type="range"]').value = visual.dimmer;
+    fixture.querySelector(".fixture-dimmer-value").textContent = `${visual.dimmer}%`;
+  });
+  state.dimmers.forEach((dimmer, index) => {
+    const fixture = stage.querySelector(`[data-dimmer-index="${index}"]`);
+    if (!fixture) return;
+    const visual = getTransitionFixture(dimmer, now);
+    updateDimmerVisual(fixture.querySelector(".dimmer-icon"), visual);
+    fixture.querySelector('input[type="range"]').value = visual.dimmer;
+    fixture.querySelector(".dimmer-label").textContent = `${visual.dimmer}%`;
+  });
 }
 
 
@@ -908,7 +987,7 @@ function makeDraggable(
 
       dragging = false;
 
-      saveState();
+      if (!saveState()) alert("De positie is gewijzigd, maar kon niet worden opgeslagen.");
 
     }
   );
@@ -920,7 +999,7 @@ function makeDraggable(
 
       dragging = false;
 
-      saveState();
+      if (!saveState()) alert("De positie is gewijzigd, maar kon niet worden opgeslagen.");
 
     }
   );
@@ -1037,6 +1116,8 @@ function openSettings() {
   frameRateInput.value =
     state.frameRate;
 
+  manualTransitionInput.value = state.manualTransitionMs;
+
   partyMinBrightnessInput.value =
     state.partyMinBrightness;
   partyMinBrightnessInput.setCustomValidity("");
@@ -1115,6 +1196,9 @@ saveSettingsBtn.addEventListener(
     if (!frameRateInput.reportValidity()) {
       return;
     }
+    if (!manualTransitionInput.reportValidity()) {
+      return;
+    }
     const conflictingGroup = state.partyGroups.find(group =>
       group.minBrightness == null &&
       Number(partyMinBrightnessInput.value) > getGroupMaxBrightness(group)
@@ -1169,10 +1253,8 @@ saveSettingsBtn.addEventListener(
     state.dimmerCount =
       newDimmerCount;
 
-    switchColorScheme(
-      newScheme,
-      false
-    );
+    state.manualTransitionMs = Number(manualTransitionInput.value);
+    if (newScheme !== state.scheme) switchColorScheme(newScheme, false, true);
 
     state.frameRate =
       newFrameRate;
@@ -1189,7 +1271,7 @@ saveSettingsBtn.addEventListener(
 
     enforcePartyMinimum(previousPartyMinimum);
 
-    saveState();
+    if (!saveState()) alert("De instellingen zijn toegepast, maar konden niet worden opgeslagen.");
 
     render();
     renderPartyGroups();

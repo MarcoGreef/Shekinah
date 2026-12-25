@@ -28,6 +28,7 @@ const context = vm.createContext({
     getElementById() { return element; }
   },
   partyGroupsElement: { querySelectorAll: () => [] },
+  stage: { querySelectorAll: () => [] },
   beatDot: { classList: { add() {}, remove() {} } },
   setInterval: () => { intervals++; return 1; },
   clearInterval: () => { cleared++; },
