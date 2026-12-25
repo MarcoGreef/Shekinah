@@ -21,7 +21,7 @@ class Element {
   }
 }
 const group = { id: "g1", name: "Blinder", running: false, stageShortcut: { x: 10, y: 20 } };
-const state = { pars: [], dimmers: [{}, {}], presets: [], partyGroups: [group], master: 100 };
+const state = { pars: [], dimmers: [{}, {}], presets: [], schemeShortcuts: [], partyGroups: [group], master: 100 };
 const stage = new Element();
 stage.parentElement = { scrollLeft: 0 };
 stage.querySelectorAll = () => stage.children.filter(child => child.className === "fixture party-shortcut");

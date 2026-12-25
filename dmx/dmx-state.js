@@ -205,6 +205,8 @@ let state = {
 
   customColorSchemes: {},
 
+  schemeShortcuts: [],
+
   partyGroups: defaultPartyGroups()
 
 };
@@ -387,6 +389,24 @@ function loadState() {
         console.error("Ongeldige eigen kleurenschema's overgeslagen.");
       }
       state.customColorSchemes = Object.fromEntries(validColorSchemes);
+
+      const savedShortcuts = state.schemeShortcuts;
+      if (!Array.isArray(savedShortcuts)) {
+        console.error("Ongeldige kleurenschema-snelkoppelingen in opgeslagen configuratie.");
+        state.schemeShortcuts = [];
+      } else {
+        state.schemeShortcuts = savedShortcuts.filter(shortcut => {
+          if (!shortcut || typeof shortcut !== "object" || Array.isArray(shortcut) ||
+              typeof shortcut.schemeId !== "string" ||
+              !(Object.hasOwn(COLOR_SCHEMES, shortcut.schemeId) || Object.hasOwn(state.customColorSchemes, shortcut.schemeId)) ||
+              !Number.isFinite(shortcut.x) || shortcut.x < 0 || shortcut.x > 10000000 ||
+              !Number.isFinite(shortcut.y) || shortcut.y < 0 || shortcut.y > 10000000) return false;
+          return true;
+        });
+        if (state.schemeShortcuts.length !== savedShortcuts.length) {
+          console.error("Ongeldige kleurenschema-snelkoppelingen overgeslagen.");
+        }
+      }
 
     }
 
@@ -605,7 +625,24 @@ function renderSchemePicker() {
 
       const item = document.createElement("span");
       item.className = "scheme-item";
+      item.classList.toggle("active", scheme === state.scheme);
       item.appendChild(button);
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "scheme-edit";
+      edit.title = "Kleurenschema bewerken";
+      edit.setAttribute("aria-label", `Kleurenschema ${name} bewerken`);
+      edit.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 5l5 5M3 21l4-1 13-13a2.8 2.8 0 0 0-4-4L3 16l-1 5z"/></svg>';
+      edit.addEventListener("click", () => openColorSchemeModal(scheme));
+      item.appendChild(edit);
+      const addShortcut = document.createElement("button");
+      addShortcut.type = "button";
+      addShortcut.className = "scheme-add-shortcut";
+      addShortcut.textContent = "+";
+      addShortcut.title = "Toevoegen aan lichtplan";
+      addShortcut.setAttribute("aria-label", `Kleurenschema ${name} aan lichtplan toevoegen`);
+      addShortcut.addEventListener("click", () => addSchemeShortcut(scheme));
+      item.appendChild(addShortcut);
       if (Object.hasOwn(state.customColorSchemes, scheme) && !Object.hasOwn(COLOR_SCHEMES, scheme)) {
         const remove = document.createElement("button");
         remove.type = "button";
@@ -637,6 +674,8 @@ function deleteColorScheme(id) {
   const wasActive = state.scheme === id;
   const originalColors = state.pars.map(par => par.color);
   const affectedGroups = state.partyGroups.filter(group => group.scheme === id);
+  const previousShortcuts = state.schemeShortcuts;
+  state.schemeShortcuts = previousShortcuts.filter(shortcut => shortcut.schemeId !== id);
   if (wasActive) {
     switchColorScheme("deepWorship", false);
     state.pars.forEach((par, index) => {
@@ -648,6 +687,7 @@ function deleteColorScheme(id) {
 
   if (!saveState()) {
     state.customColorSchemes[id] = scheme;
+    state.schemeShortcuts = previousShortcuts;
     affectedGroups.forEach(group => { group.scheme = id; });
     if (wasActive) {
       switchColorScheme(id, false);
@@ -1024,6 +1064,7 @@ function validateImportedConfig(config) {
   const brightnessIsValid = value => numberIn(value, 0, 100);
   const fixtureNameIsValid = fixture => fixture.name === undefined ||
     (typeof fixture.name === "string" && fixture.name.trim().length > 0 && fixture.name.length <= 40);
+  const shortcuts = config.schemeShortcuts ?? [];
 
   requireConfig(integerIn(config.parCount, 0, 30) && integerIn(config.dimmerCount, 0, 32),
     "Ongeldige aantallen lampen.");
@@ -1039,6 +1080,12 @@ function validateImportedConfig(config) {
     (config.partyDetectionThreshold === undefined || numberIn(config.partyDetectionThreshold, 0.5, 3)) &&
     (config.manualTransitionMs === undefined || integerIn(config.manualTransitionMs, 0, 30000)),
     "Ongeldige algemene instellingen.");
+  requireConfig(Array.isArray(shortcuts) && shortcuts.every(shortcut =>
+    isObject(shortcut) && typeof shortcut.schemeId === "string" &&
+    (Object.hasOwn(COLOR_SCHEMES, shortcut.schemeId) || Object.hasOwn(customSchemes, shortcut.schemeId)) &&
+    positionIsValid(shortcut)
+  ),
+  "Ongeldige kleurenschema-snelkoppelingen.");
   requireConfig(Array.isArray(config.pars) && config.pars.length === config.parCount &&
     config.pars.every(par => isObject(par) && fixtureNameIsValid(par) && numberIn(par.address, 1, 509) &&
       colorIsValid(par.color) && brightnessIsValid(par.dimmer) && positionIsValid(par)),

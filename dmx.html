@@ -774,15 +774,111 @@
       display: inline-flex;
       align-items: center;
       flex: 0 0 auto;
-      gap: 2px;
+      gap: 0;
+      background: #18141e;
+      border: 1px solid var(--border);
+      border-radius: 8px;
     }
 
+    .scheme-item.active {
+      border-color: var(--accent-2);
+      box-shadow: 0 0 0 1px rgba(199, 125, 255, .25);
+    }
+
+    .scheme-item .scheme-button,
+    .scheme-item .scheme-button.active {
+      border: 0;
+      box-shadow: none;
+      background: transparent;
+    }
+
+    .scheme-add-shortcut,
+    .scheme-edit,
     .scheme-remove {
       padding: 4px 6px;
       color: #ff9ab0;
       background: transparent;
       border: 0;
       cursor: pointer;
+    }
+
+    .scheme-add-shortcut {
+      color: var(--accent-2);
+      font-size: 15px;
+    }
+
+    .scheme-edit {
+      color: var(--muted);
+      display: grid;
+      place-items: center;
+    }
+
+    .scheme-edit svg {
+      width: 13px;
+      height: 13px;
+    }
+
+    .fixture.scheme-shortcut {
+      width: 140px;
+      padding: 5px 7px;
+      touch-action: none;
+    }
+
+    .fixture.scheme-shortcut.active {
+      border-color: var(--accent-2);
+      box-shadow: 0 0 0 1px rgba(199, 125, 255, .25);
+    }
+
+    .scheme-shortcut-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .scheme-shortcut-handle {
+      color: var(--muted);
+      cursor: grab;
+      line-height: 1;
+    }
+
+    .scheme-shortcut-select {
+      display: grid;
+      gap: 5px;
+      width: 100%;
+      padding: 2px 0 4px;
+      border: 0;
+      background: transparent;
+      color: var(--text);
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .scheme-shortcut-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .scheme-shortcut-remove {
+      border: 0;
+      background: transparent;
+      color: #ff9ab0;
+      cursor: pointer;
+      font-size: 16px;
+    }
+
+    .scheme-shortcut-swatches {
+      display: flex;
+      gap: 3px;
+      overflow: hidden;
+    }
+
+    .scheme-shortcut-swatches .scheme-swatch {
+      flex: 0 0 12px;
+      width: 12px;
+      height: 12px;
     }
 
     .scheme-swatches {
@@ -1567,7 +1663,7 @@
     <div class="stage-header">
       <div>
         <div class="stage-title">Lichtplan</div>
-        <div class="stage-hint">Sleep lampen, presets en partyknoppen om ze te verplaatsen. Scrol horizontaal voor de rest van het lichtplan.</div>
+        <div class="stage-hint">Sleep lampen, presets, kleurenschema's en partyknoppen om ze te verplaatsen. Scrol horizontaal voor de rest van het lichtplan.</div>
       </div>
       <button class="btn" type="button" id="newPresetBtn">Preset opslaan</button>
     </div>
@@ -1778,6 +1874,14 @@
         <button class="btn btn-primary" type="button" id="startAudioDebugBtn">Microfoon starten</button>
         <button class="btn" type="button" id="stopAudioDebugBtn">Microfoon stoppen</button>
         <span class="master-subtitle" id="audioDebugStatus" role="status"></span>
+      </div>
+      <div class="field">
+        <label for="audioDebugInput">Microfoon</label>
+        <select id="audioDebugInput" aria-describedby="audioDebugInputStatus">
+          <option value="">Systeemstandaard</option>
+        </select>
+        <button class="btn" type="button" id="refreshAudioDebugInputs">Lijst vernieuwen</button>
+        <div class="master-subtitle" id="audioDebugInputStatus" role="status"></div>
       </div>
       <canvas class="audio-spectrum" id="audioSpectrum" width="640" height="110" role="img" aria-label="Frequentiespectrum"></canvas>
       <div class="audio-bands" id="audioBands" aria-label="Frequentiebanden"></div>

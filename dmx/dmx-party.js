@@ -137,10 +137,10 @@ async function startPartyMicrophone() {
 
 async function switchPartyAudioInput(deviceId) {
   if (partyMicrophoneStart) await partyMicrophoneStart;
-  if (!partyAudio?.context || partyAudio.context.state === "closed") return;
+  if (!partyAudio?.context || partyAudio.context.state === "closed" ||
+      !partyAudio.stream?.getAudioTracks().some(track => track.readyState === "live")) return;
   partyMicrophoneStart = (async () => {
     await partyAudio.switchDevice(deviceId);
-    attachPartyAnalyzer();
     setMicStatus(true, "Microfoon luistert");
   })();
   try {
@@ -894,6 +894,8 @@ function updateAudioDebugButtons() {
   const live = Boolean(partyAudio?.stream?.getAudioTracks().some(track => track.readyState === "live"));
   start.disabled = partyTempoBusy || (live && partyAudio.context?.state === "running");
   stop.disabled = partyTempoBusy || !live;
+  document.getElementById("audioDebugInput").disabled = partyTempoBusy;
+  document.getElementById("refreshAudioDebugInputs").disabled = partyTempoBusy;
   status.textContent = document.getElementById("micStatusText")?.textContent || "Microfoon niet actief";
 }
 
@@ -931,6 +933,8 @@ function initializeAudioDebug() {
     }
   );
   const sensitivity = document.getElementById("audioSensitivity");
+  const debugInput = document.getElementById("audioDebugInput");
+  const debugInputStatus = document.getElementById("audioDebugInputStatus");
   const threshold = document.getElementById("audioThreshold");
   const sensitivityValue = document.getElementById("audioSensitivityValue");
   const thresholdValue = document.getElementById("audioThresholdValue");
@@ -961,6 +965,9 @@ function initializeAudioDebug() {
   }
   document.getElementById("openAudioDebugBtn").addEventListener("click", () => {
     updateAudioDebugButtons();
+    showAudioInputs([], state.audioInputId, debugInput);
+    debugInputStatus.textContent = "Audio-ingangen ophalen...";
+    loadAudioInputs(debugInput, debugInputStatus);
     modal.classList.add("open");
     visualizer.start();
     document.getElementById("closeAudioDebugBtn").focus();
@@ -977,11 +984,52 @@ function initializeAudioDebug() {
     setPartyTempoBusy(true);
     try {
       await startPartyMicrophone();
+      await loadAudioInputs(debugInput, debugInputStatus);
     } catch (error) {
       console.error("Audioanalyse starten mislukt:", error);
       await stopPartyMicrophone();
       setMicStatus(false, "Audio-ingang niet beschikbaar");
       alert("Audioanalyse starten mislukt. Controleer de microfoontoegang en de gekozen audio-ingang.");
+    } finally {
+      setPartyTempoBusy(false);
+    }
+  });
+  const refreshInputs = document.getElementById("refreshAudioDebugInputs");
+  refreshInputs.addEventListener("click", async () => {
+    if (partyTempoBusy) return;
+    setPartyTempoBusy(true);
+    try {
+      await refreshAudioInputList(debugInput, debugInputStatus, refreshInputs);
+    } finally {
+      setPartyTempoBusy(false);
+    }
+  });
+  debugInput.addEventListener("change", async () => {
+    if (partyTempoBusy) return;
+    const previous = state.audioInputId;
+    const next = debugInput.value;
+    if (previous === next) return;
+    setPartyTempoBusy(true);
+    try {
+      state.audioInputId = next;
+      if (!saveState()) {
+        state.audioInputId = previous;
+        selectAudioInput(debugInput, previous);
+        debugInputStatus.textContent = "De audio-ingang kon niet worden opgeslagen.";
+        return;
+      }
+      try {
+        await switchPartyAudioInput(next);
+      } catch (error) {
+        console.error("Audio-ingang wijzigen mislukt:", error);
+        state.audioInputId = previous;
+        selectAudioInput(debugInput, previous);
+        debugInputStatus.textContent = saveState()
+          ? "Audio-ingang wijzigen mislukt; de vorige ingang blijft geselecteerd."
+          : "Audio-ingang wijzigen mislukt en de vorige keuze kon niet worden opgeslagen.";
+        return;
+      }
+      debugInputStatus.textContent = "Audio-ingang opgeslagen.";
     } finally {
       setPartyTempoBusy(false);
     }

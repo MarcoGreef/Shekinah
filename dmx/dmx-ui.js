@@ -49,6 +49,11 @@ function render() {
     if (group.stageShortcut) stage.appendChild(createPartyShortcut(group));
   });
 
+  state.schemeShortcuts.forEach(shortcut => {
+    const scheme = getAllColorSchemes().find(item => item.id === shortcut.schemeId);
+    if (scheme) stage.appendChild(createSchemeShortcut(shortcut, scheme));
+  });
+
   state.presets.forEach(preset => {
     stage.appendChild(createPresetTile(preset));
   });
@@ -57,6 +62,82 @@ function render() {
   expandStageForPresets();
   stage.parentElement.scrollLeft = stageScrollLeft;
 
+}
+
+function addSchemeShortcut(id) {
+  const scheme = getAllColorSchemes().find(item => item.id === id);
+  if (!scheme) {
+    alert("Het kleurenschema bestaat niet meer.");
+    return;
+  }
+  const shortcut = { schemeId: id, x: 0, y: 0 };
+  Object.assign(shortcut, findFreeFixturePosition(createSchemeShortcut(shortcut, scheme)));
+  state.schemeShortcuts.push(shortcut);
+  if (!saveState()) {
+    state.schemeShortcuts.pop();
+    alert("De kleurenschema-snelkoppeling kon niet worden opgeslagen.");
+    return;
+  }
+  render();
+}
+
+function createSchemeShortcut(shortcut, scheme) {
+  const tile = document.createElement("div");
+  tile.className = "fixture scheme-shortcut";
+  tile.dataset.schemeId = scheme.id;
+  tile.style.left = `${shortcut.x}px`;
+  tile.style.top = `${shortcut.y}px`;
+  tile.classList.toggle("active", scheme.id === state.scheme);
+
+  const head = document.createElement("div");
+  head.className = "scheme-shortcut-head";
+  const handle = document.createElement("span");
+  handle.className = "scheme-shortcut-handle";
+  handle.textContent = "⋮⋮";
+  handle.title = "Versleep het kleurenschema";
+  handle.setAttribute("aria-hidden", "true");
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "scheme-shortcut-remove";
+  remove.textContent = "×";
+  remove.title = "Van lichtplan verwijderen";
+  remove.setAttribute("aria-label", `Kleurenschema ${scheme.name} van lichtplan verwijderen`);
+  remove.addEventListener("click", () => {
+    const previous = state.schemeShortcuts;
+    state.schemeShortcuts = previous.filter(item => item !== shortcut);
+    if (!saveState()) {
+      state.schemeShortcuts = previous;
+      alert("De kleurenschema-snelkoppeling kon niet worden verwijderd.");
+      return;
+    }
+    render();
+  });
+  head.append(handle, remove);
+
+  const select = document.createElement("button");
+  select.type = "button";
+  select.className = "scheme-shortcut-select";
+  select.setAttribute("aria-label", `Kleurenschema ${scheme.name} activeren`);
+  select.setAttribute("aria-pressed", String(scheme.id === state.scheme));
+  select.addEventListener("click", () => switchColorScheme(scheme.id));
+  const name = document.createElement("span");
+  name.className = "scheme-shortcut-name";
+  name.textContent = scheme.name;
+  name.title = scheme.name;
+  const swatches = document.createElement("div");
+  swatches.className = "scheme-shortcut-swatches";
+  swatches.setAttribute("role", "img");
+  swatches.setAttribute("aria-label", `Kleuren: ${scheme.colors.join(", ")}`);
+  scheme.colors.forEach(color => {
+    const swatch = document.createElement("span");
+    swatch.className = "scheme-swatch";
+    swatch.style.background = color;
+    swatches.appendChild(swatch);
+  });
+  select.append(name, swatches);
+  tile.append(head, select);
+  makeDraggable(tile, shortcut);
+  return tile;
 }
 
 function createFixtureName(fixtureState, kind, index) {
@@ -1023,84 +1104,90 @@ masterSlider.addEventListener(
 /* SETTINGS */
 
 let settingsSaving = false;
-let audioInputsRequest = 0;
+const audioInputsRequests = new WeakMap();
 
-function showAudioInputs(devices, selectedId) {
-  audioInput.replaceChildren(new Option("Systeemstandaard", ""));
-  let selectedFound = !selectedId;
+function selectAudioInput(select, selectedId) {
+  if (![...select.options].some(option => option.value === selectedId)) {
+    const option = new Option("Eerder gekozen ingang (niet zichtbaar)", selectedId);
+    option.disabled = true;
+    select.add(option);
+  }
+  select.value = selectedId;
+}
+
+function showAudioInputs(devices, selectedId, select = audioInput) {
+  select.replaceChildren(new Option("Systeemstandaard", ""));
   devices.filter(device => device.kind === "audioinput").forEach((device, index) => {
     const option = new Option(
       device.label || `Audio-ingang ${index + 1} (toestemming nodig)`,
       device.deviceId
     );
     option.disabled = !device.deviceId;
-    audioInput.add(option);
-    if (device.deviceId && device.deviceId === selectedId) {
-      selectedFound = true;
-    }
+    select.add(option);
   });
-  if (!selectedFound) {
-    const option = new Option("Eerder gekozen ingang (niet zichtbaar)", selectedId);
-    option.disabled = true;
-    audioInput.add(option);
-  }
-  audioInput.value = selectedId;
+  selectAudioInput(select, selectedId);
 }
 
-async function loadAudioInputs() {
-  const request = ++audioInputsRequest;
+async function loadAudioInputs(select = audioInput, status = audioInputStatus) {
+  const request = (audioInputsRequests.get(select) || 0) + 1;
+  audioInputsRequests.set(select, request);
   if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
-    audioInputStatus.textContent = "Audio-ingangen weergeven wordt niet ondersteund.";
+    status.textContent = "Audio-ingangen weergeven wordt niet ondersteund.";
     return;
   }
   try {
     const devices = await navigator.mediaDevices.enumerateDevices();
-    if (request !== audioInputsRequest) {
+    if (request !== audioInputsRequests.get(select)) {
       return;
     }
     const inputs = devices.filter(device => device.kind === "audioinput");
-    showAudioInputs(inputs, audioInput.value);
-    audioInputStatus.textContent = inputs.some(device => !device.label || !device.deviceId)
+    showAudioInputs(inputs, select.value, select);
+    status.textContent = inputs.some(device => !device.label || !device.deviceId)
       ? "Geef microfoontoegang om alle beschikbare ingangen te zien."
       : inputs.length
-        ? "Kies een ingang en klik op Opslaan."
+        ? (select === audioInput ? "Kies een ingang en klik op Opslaan." : "Wijzigingen worden direct opgeslagen.")
         : "Geen audio-ingangen gevonden. Geef zo nodig microfoontoegang en vernieuw de lijst.";
   } catch (error) {
-    if (request !== audioInputsRequest) {
+    if (request !== audioInputsRequests.get(select)) {
       return;
     }
     console.error("Audio-ingangen ophalen mislukt:", error);
-    audioInputStatus.textContent = "Audio-ingangen ophalen mislukt. Controleer de browsertoestemming.";
+    status.textContent = "Audio-ingangen ophalen mislukt. Controleer de browsertoestemming.";
   }
 }
 
-refreshAudioInputsBtn.addEventListener("click", async () => {
+async function refreshAudioInputList(select = audioInput, status = audioInputStatus, button = refreshAudioInputsBtn) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    audioInputStatus.textContent = "Microfoontoegang wordt niet ondersteund.";
+    status.textContent = "Microfoontoegang wordt niet ondersteund.";
     return;
   }
-  refreshAudioInputsBtn.disabled = true;
+  button.disabled = true;
   let temporaryStream;
   try {
     if (!partyAudio?.stream || !partyAudio.stream.getAudioTracks().some(track => track.readyState === "live")) {
       temporaryStream = await navigator.mediaDevices.getUserMedia({ audio: true });
     }
-    await loadAudioInputs();
+    await loadAudioInputs(select, status);
   } catch (error) {
     console.error("Microfoontoegang mislukt:", error);
-    audioInputStatus.textContent = "Microfoontoegang mislukt. Controleer de browsertoestemming.";
+    status.textContent = "Microfoontoegang mislukt. Controleer de browsertoestemming.";
   } finally {
     if (temporaryStream) {
       temporaryStream.getTracks().forEach(track => track.stop());
     }
-    refreshAudioInputsBtn.disabled = false;
+    button.disabled = false;
   }
-});
+}
+
+refreshAudioInputsBtn.addEventListener("click", () => refreshAudioInputList());
 
 if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
   navigator.mediaDevices.addEventListener("devicechange", () => {
     if (settingsModal.classList.contains("open")) {
       loadAudioInputs();
+    }
+    if (document.getElementById("audioDebugModal").classList.contains("open")) {
+      loadAudioInputs(document.getElementById("audioDebugInput"), document.getElementById("audioDebugInputStatus"));
     }
   });
 }
